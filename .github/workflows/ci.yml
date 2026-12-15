@@ -111,6 +111,7 @@ jobs:
       - run: bash scripts/test_emulator.sh
         env:
           FLUTTER_TEST_DEVICE_ID: macos
+          SKIP_FLUTTER_INTEGRATION_TESTS: "true"
 
   build-android:
     name: ci / build-android

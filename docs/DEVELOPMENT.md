@@ -57,7 +57,12 @@ npm run test:emulators
 
 The emulator command also loads Auth, Functions, Firestore, and Storage. It runs
 the rules suite and Functions unit tests against the local Firebase emulator
-project.
+project. CI runs these headless-safe suites on macOS; run the full Flutter
+integration tests with a connected Android device:
+
+```sh
+FLUTTER_TEST_DEVICE_ID=<device-id> bash scripts/test_emulator.sh
+```
 
 ## Deployment
 

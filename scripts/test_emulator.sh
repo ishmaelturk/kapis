@@ -35,9 +35,13 @@ if [[ -n "${FLUTTER_TEST_DEVICE_ID:-}" &&
 fi
 
 printf -v FLUTTER_TEST_ARGUMENTS '%q ' flutter "${FLUTTER_TEST_ARGS[@]}"
-FLUTTER_TEST_COMMAND="cd functions && node scripts/seed-emulator-integration.js && cd .. && "
-FLUTTER_TEST_COMMAND+="$FLUTTER_TEST_ARGUMENTS"
-FLUTTER_TEST_COMMAND+="&& cd rules-test && npm test && cd ../functions && npm test"
+if [[ "${SKIP_FLUTTER_INTEGRATION_TESTS:-false}" == "true" ]]; then
+  FLUTTER_TEST_COMMAND="cd rules-test && npm test && cd ../functions && npm test"
+else
+  FLUTTER_TEST_COMMAND="cd functions && node scripts/seed-emulator-integration.js && cd .. && "
+  FLUTTER_TEST_COMMAND+="$FLUTTER_TEST_ARGUMENTS"
+  FLUTTER_TEST_COMMAND+="&& cd rules-test && npm test && cd ../functions && npm test"
+fi
 
 "$FIREBASE_CLI" emulators:exec \
   --config firebase.json \
