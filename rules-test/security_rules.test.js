@@ -486,17 +486,83 @@ describe('Firestore listing rules', () => {
     );
   });
 
-  it('makes student verification server-owned and admin moderation queue admin-only', async () => {
-    const studentDb = testEnv
-      .authenticatedContext('student-1', { verifiedStudent: false })
+  it('allows only verified students at approved domains to write their badge', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), 'config/universities'), {
+        approvedDomains: ['uni.example.edu', 'mail.uni.example.edu'],
+      });
+    });
+
+    const verifiedStudentDb = testEnv
+      .authenticatedContext('student-1', {
+        email: 'student@mail.uni.example.edu',
+        email_verified: true,
+      })
+      .firestore();
+    const studentDocument = doc(verifiedStudentDb, 'users/student-1');
+    await assertSucceeds(
+      setDoc(studentDocument, {
+        verifiedStudent: true,
+        verifiedStudentDomain: 'mail.uni.example.edu',
+        verifiedAt: serverTimestamp(),
+      }),
+    );
+    const studentRead = await assertSucceeds(getDoc(studentDocument));
+    assert.equal(studentRead.data()?.verifiedStudent, true);
+
+    const unverifiedDb = testEnv
+      .authenticatedContext('unverified-student', {
+        email: 'student@uni.example.edu',
+        email_verified: false,
+      })
       .firestore();
     await assertFails(
-      setDoc(doc(studentDb, 'users/student-1'), {
+      setDoc(doc(unverifiedDb, 'users/unverified-student'), {
         verifiedStudent: true,
+        verifiedStudentDomain: 'uni.example.edu',
+        verifiedAt: serverTimestamp(),
+      }),
+    );
+
+    const unapprovedDomainDb = testEnv
+      .authenticatedContext('unapproved-student', {
+        email: 'student@other.example',
+        email_verified: true,
+      })
+      .firestore();
+    await assertFails(
+      setDoc(doc(unapprovedDomainDb, 'users/unapproved-student'), {
+        verifiedStudent: true,
+        verifiedStudentDomain: 'other.example',
+        verifiedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      setDoc(doc(verifiedStudentDb, 'users/student-1'), {
+        verifiedStudent: true,
+        verifiedStudentDomain: 'uni.example.edu',
+        verifiedAt: serverTimestamp(),
+      }),
+    );
+
+    await assertFails(
+      setDoc(doc(verifiedStudentDb, 'users/another-user'), {
+        verifiedStudent: true,
+        verifiedStudentDomain: 'mail.uni.example.edu',
+        verifiedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      setDoc(studentDocument, {
+        verifiedStudent: true,
+        verifiedStudentDomain: 'uni.example.edu',
+        verifiedAt: serverTimestamp(),
+        admin: true,
       }),
     );
 
     const nonAdminDb = testEnv.authenticatedContext('user-1').firestore();
+    await assertFails(getDoc(doc(nonAdminDb, 'users/student-1')));
     await assertFails(
       getDoc(doc(nonAdminDb, 'moderation_queue/report-1')),
     );

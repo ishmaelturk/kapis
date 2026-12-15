@@ -10,8 +10,38 @@ service cloud.firestore {
       return signedIn() && request.auth.token.admin == true;
     }
 
-    function isVerifiedStudent() {
-      return signedIn() && request.auth.token.verifiedStudent == true;
+    function isVerifiedStudentDoc(userId) {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/users/$(userId)) &&
+        get(/databases/$(database)/documents/users/$(userId)).data.verifiedStudent ==
+          true;
+    }
+
+    function validStudentVerification(userId) {
+      let email = request.auth.token.email;
+      let emailParts = email.split('@');
+      return signedIn() &&
+        request.auth.uid == userId &&
+        request.auth.token.email_verified == true &&
+        email is string &&
+        emailParts.size() == 2 &&
+        emailParts[1] is string &&
+        request.resource.data.keys().hasAll([
+          'verifiedStudent',
+          'verifiedStudentDomain',
+          'verifiedAt'
+        ]) &&
+        request.resource.data.keys().hasOnly([
+          'verifiedStudent',
+          'verifiedStudentDomain',
+          'verifiedAt'
+        ]) &&
+        request.resource.data.verifiedStudent == true &&
+        request.resource.data.verifiedStudentDomain == emailParts[1] &&
+        emailParts[1] in get(
+          /databases/$(database)/documents/config/universities
+        ).data.approvedDomains &&
+        request.resource.data.verifiedAt == request.time;
     }
 
     function nonBlank(value) {
@@ -483,7 +513,8 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if signedIn() && request.auth.uid == userId;
       allow list: if false;
-      allow create, update, delete: if false;
+      allow create, update: if validStudentVerification(userId);
+      allow delete: if false;
     }
 
     match /config/{document=**} {

@@ -104,11 +104,11 @@ final studentEmailDomainValidatorProvider =
 
 final authRepositoryProvider = FutureProvider<AuthRepository>((ref) async {
   final authFuture = ref.watch(firebaseAuthProvider.future);
-  final functionsFuture = ref.watch(firebaseFunctionsProvider.future);
+  final firestoreFuture = ref.watch(firestoreProvider.future);
   final domainValidator = ref.watch(studentEmailDomainValidatorProvider);
   final auth = await authFuture;
-  final functions = await functionsFuture;
-  return FirebaseAuthRepository(auth, domainValidator, functions);
+  final firestore = await firestoreFuture;
+  return FirebaseAuthRepository(auth, firestore, domainValidator);
 });
 
 final authStateProvider = StreamProvider<UserAccount?>((ref) async* {

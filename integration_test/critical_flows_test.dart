@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:kapis/data/firebase/firebase_auth_repository.dart';
 import 'package:kapis/application/listing_providers.dart';
 import 'package:kapis/data/firebase/firebase_listing_repository.dart';
 import 'package:kapis/domain/models/handover_qr_payload.dart';
@@ -11,6 +12,7 @@ import 'package:kapis/domain/models/pickup_coordinates.dart';
 import 'package:kapis/domain/models/user_account.dart';
 import 'package:kapis/domain/repositories/handover_repository.dart';
 import 'package:kapis/domain/repositories/listing_report_repository.dart';
+import 'package:kapis/domain/services/student_email_domain_validator.dart';
 import 'package:kapis/features/auth/presentation/auth_screen.dart';
 import 'package:kapis/features/listings/presentation/listing_discovery_screen.dart';
 import 'package:kapis/firebase/firebase_providers.dart';
@@ -42,6 +44,30 @@ void main() {
     );
     expect(availableListings.single.title, 'Emulator fixture table');
   });
+
+  testWidgets(
+    'FirebaseAuthRepository writes and reads student verification from Firestore',
+    (tester) async {
+      final firebase = await EmulatorFirebaseClient.create();
+      addTearDown(firebase.dispose);
+      await firebase.auth.signInWithEmailAndPassword(
+        email: 'student@kapis.test',
+        password: 'kapis-emulator-only-password',
+      );
+      final repository = FirebaseAuthRepository(
+        firebase.auth,
+        firebase.firestore,
+        StudentEmailDomainValidator(approvedDomains: const ['kapis.test']),
+      );
+
+      expect(await repository.refreshStudentVerification(), isTrue);
+      final account = await repository.watchUser().first.timeout(
+        const Duration(seconds: 15),
+      );
+
+      expect(account?.verifiedStudent, isTrue);
+    },
+  );
 
   testWidgets(
     'signed-out discovery browses real listings, opens the map, and gates actions',

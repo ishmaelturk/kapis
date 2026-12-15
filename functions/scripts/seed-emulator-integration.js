@@ -8,7 +8,7 @@ const users = [
   {
     uid: 'integration-student',
     email: 'student@kapis.test',
-    claims: { verifiedStudent: true },
+    claims: {},
   },
   {
     uid: 'integration-receiver',
@@ -52,22 +52,24 @@ async function seed() {
       await auth.setCustomUserClaims(user.uid, user.claims);
     }
 
-    await getFirestore(app)
-      .doc('listings/integration-public-listing')
-      .set({
-        title: 'Emulator fixture table',
-        description: 'Public listing fixture for repository integration tests.',
-        pickupArea: 'Kadıköy',
-        pickupAreaKey: 'kadikoy',
-        category: 'tablesAndDesks',
-        condition: 'good',
-        tags: [],
-        imagePaths: [],
-        approximateLatitude: 41,
-        approximateLongitude: 29,
-        status: 'available',
-        createdAt: Timestamp.fromDate(new Date('2025-01-01T00:00:00Z')),
-      });
+    const firestore = getFirestore(app);
+    await firestore.doc('config/universities').set({
+      approvedDomains: ['kapis.test'],
+    });
+    await firestore.doc('listings/integration-public-listing').set({
+      title: 'Emulator fixture table',
+      description: 'Public listing fixture for repository integration tests.',
+      pickupArea: 'Kadıköy',
+      pickupAreaKey: 'kadikoy',
+      category: 'tablesAndDesks',
+      condition: 'good',
+      tags: [],
+      imagePaths: [],
+      approximateLatitude: 41,
+      approximateLongitude: 29,
+      status: 'available',
+      createdAt: Timestamp.fromDate(new Date('2025-01-01T00:00:00Z')),
+    });
   } finally {
     await deleteApp(app);
   }

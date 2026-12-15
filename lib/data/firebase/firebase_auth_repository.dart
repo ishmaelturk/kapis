@@ -1,5 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_functions/cloud_functions.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../domain/models/user_account.dart';
 import '../../domain/repositories/auth_repository.dart';
@@ -8,13 +8,13 @@ import '../../domain/services/student_email_domain_validator.dart';
 final class FirebaseAuthRepository implements AuthRepository {
   const FirebaseAuthRepository(
     this._auth,
+    this._firestore,
     this._studentEmailDomainValidator,
-    this._functions,
   );
 
   final FirebaseAuth _auth;
+  final FirebaseFirestore _firestore;
   final StudentEmailDomainValidator _studentEmailDomainValidator;
-  final FirebaseFunctions _functions;
 
   @override
   Stream<UserAccount?> watchUser() {
@@ -23,11 +23,15 @@ final class FirebaseAuthRepository implements AuthRepository {
         return null;
       }
       final claims = await user.getIdTokenResult();
+      final userDocument = await _firestore
+          .collection('users')
+          .doc(user.uid)
+          .get();
       return UserAccount(
         id: user.uid,
         email: user.email,
         emailVerified: user.emailVerified,
-        verifiedStudent: claims.claims?['verifiedStudent'] == true,
+        verifiedStudent: userDocument.data()?['verifiedStudent'] == true,
         isAdmin: claims.claims?['admin'] == true,
       );
     });
@@ -102,8 +106,12 @@ final class FirebaseAuthRepository implements AuthRepository {
         !_studentEmailDomainValidator.isEligible(email)) {
       return false;
     }
-    await _functions.httpsCallable('verifyStudent').call<void>();
-    await refreshedUser.getIdToken(true);
+    final emailDomain = email.substring(email.lastIndexOf('@') + 1);
+    await _firestore.collection('users').doc(refreshedUser.uid).set({
+      'verifiedStudent': true,
+      'verifiedStudentDomain': emailDomain,
+      'verifiedAt': FieldValue.serverTimestamp(),
+    });
     return true;
   }
 
