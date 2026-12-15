@@ -42,7 +42,7 @@ dependencies:
   image: ^4.13.1
   flutter_localizations:
     sdk: flutter
-  http: ^1.6.0
+  http: ^1.7.0
   cloud_functions: ^7.1.0
   firebase_crashlytics: ^6.1.0
 
