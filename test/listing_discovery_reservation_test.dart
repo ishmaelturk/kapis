@@ -25,6 +25,9 @@ void main() {
           ),
           availableListingsProvider(null)
               .overrideWith((ref) => Stream.value([_listing()])),
+          myListingsProvider.overrideWith(
+            (ref) => Stream.value(const <Listing>[]),
+          ),
           listingReportRepositoryProvider.overrideWith((ref) async => reports),
         ],
         child: const MaterialApp(home: ListingDiscoveryScreen()),
@@ -57,6 +60,9 @@ void main() {
           ),
           availableListingsProvider(null)
               .overrideWith((ref) => Stream.value([_listing()])),
+          myListingsProvider.overrideWith(
+            (ref) => Stream.value(const <Listing>[]),
+          ),
           handoverRepositoryProvider.overrideWith((ref) async => repository),
         ],
         child: const MaterialApp(home: ListingDiscoveryScreen()),
@@ -78,30 +84,33 @@ void main() {
     expect(repository.reservedListingId, _listing().id);
   });
 
-  testWidgets('requires account sign-in before discovery', (tester) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          authStateProvider.overrideWith((ref) => Stream.value(null)),
-          availableListingsProvider(null)
-              .overrideWith((ref) => Stream.value([_listing()])),
-          handoverRepositoryProvider.overrideWith(
-            (ref) async => _FakeHandoverRepository(),
-          ),
-        ],
-        child: const MaterialApp(home: ListingDiscoveryScreen()),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Bağışları keşfetmek için hesabına giriş yap.'),
-      findsOneWidget,
-    );
-    await tester.tap(find.text('Giriş yap'));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'guests can browse listings and are prompted to sign in to reserve',
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authStateProvider.overrideWith((ref) => Stream.value(null)),
+            availableListingsProvider(null)
+                .overrideWith((ref) => Stream.value([_listing()])),
+            myListingsProvider.overrideWith(
+              (ref) => Stream.value(const <Listing>[]),
+            ),
+            handoverRepositoryProvider.overrideWith(
+              (ref) async => _FakeHandoverRepository(),
+            ),
+          ],
+          child: const MaterialApp(home: ListingDiscoveryScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Masa'), findsOneWidget);
+      await tester.tap(find.text('Ayırt ve teslim al'));
+      await tester.pumpAndSettle();
 
-    expect(find.byType(AuthScreen), findsOneWidget);
-  });
+      expect(find.byType(AuthScreen), findsOneWidget);
+    },
+  );
 
   testWidgets('does not show a reserve button on your own listing', (
     tester,
@@ -114,6 +123,7 @@ void main() {
           ),
           availableListingsProvider(null)
               .overrideWith((ref) => Stream.value([_listing()])),
+          myListingsProvider.overrideWith((ref) => Stream.value([_listing()])),
         ],
         child: const MaterialApp(home: ListingDiscoveryScreen()),
       ),
@@ -132,7 +142,6 @@ UserAccount _account(String id) {
 Listing _listing() {
   return Listing(
     id: 'listing-1',
-    donorId: 'donor-1',
     title: 'Masa',
     description: 'Sağlam masa',
     pickupArea: 'Kadıköy',

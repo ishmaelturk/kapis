@@ -52,6 +52,24 @@ void main() {
     );
   });
 
+  test('allows Auth and Firestore configuration without Firebase Storage', () {
+    const config = FirebaseRuntimeConfig(
+      apiKey: 'public-key',
+      androidAppId: 'android-app',
+      macOSAppId: 'macos-app',
+      webAppId: 'web-app',
+      webAppCheckSiteKey: 'captcha-site-key',
+      messagingSenderId: 'sender',
+      projectId: 'project',
+      storageBucket: '',
+    );
+
+    final options = config.toFirebaseOptions(platform: TargetPlatform.android);
+
+    expect(config.hasStorageBucket, isFalse);
+    expect(options.storageBucket, isNull);
+  });
+
   test('requires a separate web app id when building for web', () {
     const config = FirebaseRuntimeConfig(
       apiKey: 'public-key',

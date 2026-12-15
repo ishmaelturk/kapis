@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_ai/firebase_ai.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -66,10 +67,28 @@ final firestoreProvider = FutureProvider<FirebaseFirestore>((ref) async {
   return FirebaseFirestore.instanceFor(app: app);
 });
 
+final firebaseFunctionsProvider = FutureProvider<FirebaseFunctions>((
+  ref,
+) async {
+  final app = await ref.watch(firebaseAppProvider.future);
+  return FirebaseFunctions.instanceFor(app: app);
+});
+
 final firebaseStorageProvider = FutureProvider<FirebaseStorage>((ref) async {
+  final config = ref.watch(firebaseRuntimeConfigProvider);
+  if (!config.hasStorageBucket) {
+    throw const FirebaseStorageUnavailableException();
+  }
   final app = await ref.watch(firebaseAppProvider.future);
   return FirebaseStorage.instanceFor(app: app);
 });
+
+final class FirebaseStorageUnavailableException implements Exception {
+  const FirebaseStorageUnavailableException();
+
+  @override
+  String toString() => 'Firebase Storage is not configured for this project.';
+}
 
 final studentEmailDomainValidatorProvider =
     Provider<StudentEmailDomainValidator>((ref) {
@@ -85,9 +104,11 @@ final studentEmailDomainValidatorProvider =
 
 final authRepositoryProvider = FutureProvider<AuthRepository>((ref) async {
   final authFuture = ref.watch(firebaseAuthProvider.future);
+  final functionsFuture = ref.watch(firebaseFunctionsProvider.future);
   final domainValidator = ref.watch(studentEmailDomainValidatorProvider);
   final auth = await authFuture;
-  return FirebaseAuthRepository(auth, domainValidator);
+  final functions = await functionsFuture;
+  return FirebaseAuthRepository(auth, domainValidator, functions);
 });
 
 final authStateProvider = StreamProvider<UserAccount?>((ref) async* {

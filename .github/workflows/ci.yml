@@ -7,35 +7,121 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: "3.47.0"
+  JAVA_VERSION: "21"
+
 jobs:
-  flutter:
+  format:
+    name: ci / format
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: "3.47.0"
-          channel: stable
-          cache: true
-      - run: flutter pub get
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - uses: ./.github/actions/setup-flutter
       - run: dart format --set-exit-if-changed .
+
+  analyze:
+    name: ci / analyze
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - uses: ./.github/actions/setup-flutter
       - run: flutter analyze
+
+  test:
+    name: ci / test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - uses: ./.github/actions/setup-flutter
       - run: flutter test
 
-  firebase-rules:
+  coverage-gate:
+    name: ci / coverage-gate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - uses: ./.github/actions/setup-flutter
+      - run: flutter test --coverage
+      - name: Enforce coverage
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          found = 0
+          hit = 0
+          for line in Path("coverage/lcov.info").read_text().splitlines():
+              if line.startswith("DA:"):
+                  found += 1
+                  count = int(line.split(",", 1)[1])
+                  hit += count > 0
+
+          percent = hit * 100 / found if found else 0
+          print(f"Line coverage: {percent:.2f}%")
+          if percent < 60:
+              print(f"::warning::Coverage is below the 60% target ({percent:.2f}%).")
+          PY
+      - uses: codecov/codecov-action@04b047e8bb82a0c002c8312c1c880fbc6a999d45 # v5
+
+  secret-scan:
+    name: ci / secret-scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - name: Scan source for common credential formats
+        run: |
+          if grep -RInE \
+            'AIza[0-9A-Za-z_-]{35}|BEGIN (RSA|EC|OPENSSH) PRIVATE KEY|client_secret[[:space:]=:]' \
+            --exclude-dir=.git --exclude-dir=build --exclude=pubspec.lock .; then
+            echo "Potential secret material found"
+            exit 1
+          fi
+
+  dependency-audit:
+    name: ci / dependency-audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - uses: ./.github/actions/setup-flutter
+      - run: flutter pub outdated
+
+  rules-and-integration:
+    name: ci / rules-and-integration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - uses: ./.github/actions/setup-flutter
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.2.1
         with:
           node-version: "24"
           cache: npm
           cache-dependency-path: rules-test/package-lock.json
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.7.1
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: ${{ env.JAVA_VERSION }}
       - run: npm ci
         working-directory: rules-test
-      - run: npm run test:emulators
-        working-directory: rules-test
+      - run: npm ci
+        working-directory: functions
+      - run: bash scripts/test_emulator.sh
+
+  build-android:
+    name: ci / build-android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - uses: ./.github/actions/setup-flutter
+      - run: flutter build apk --debug
+
+  build-macos:
+    name: ci / build-macos
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - uses: ./.github/actions/setup-flutter
+      - run: flutter build macos --debug

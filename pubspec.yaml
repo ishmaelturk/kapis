@@ -43,9 +43,13 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   http: ^1.6.0
+  cloud_functions: ^7.1.0
+  firebase_crashlytics: ^6.1.0
 
 dev_dependencies:
   flutter_test:
+    sdk: flutter
+  integration_test:
     sdk: flutter
   flutter_lints: ^6.0.0
 

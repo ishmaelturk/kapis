@@ -6,6 +6,14 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isAdmin() {
+      return signedIn() && request.auth.token.admin == true;
+    }
+
+    function isVerifiedStudent() {
+      return signedIn() && request.auth.token.verifiedStudent == true;
+    }
+
     function nonBlank(value) {
       return value is string && value.matches('.*\\S.*');
     }
@@ -45,6 +53,14 @@ service cloud.firestore {
 
     function listingPath(listingId) {
       return /databases/$(database)/documents/listings/$(listingId);
+    }
+
+    function listingOwnerPath(listingId) {
+      return /databases/$(database)/documents/listings/$(listingId)/private/owner;
+    }
+
+    function userListingPath(userId, listingId) {
+      return /databases/$(database)/documents/users/$(userId)/private/listings/items/$(listingId);
     }
 
     function reservationPath(listingId) {
@@ -118,7 +134,8 @@ service cloud.firestore {
 
     function isOwner(listingId) {
       return signedIn() &&
-        get(listingPath(listingId)).data.donorId == request.auth.uid;
+        exists(listingOwnerPath(listingId)) &&
+        get(listingOwnerPath(listingId)).data.donorId == request.auth.uid;
     }
 
     function canReadPickupPoint(listingId) {
@@ -131,7 +148,6 @@ service cloud.firestore {
 
     function validListing(data) {
       return data.keys().hasAll([
-          'donorId',
           'title',
           'description',
           'pickupArea',
@@ -144,7 +160,6 @@ service cloud.firestore {
           'createdAt'
         ]) &&
         data.keys().hasOnly([
-          'donorId',
           'title',
           'description',
           'pickupArea',
@@ -158,7 +173,6 @@ service cloud.firestore {
           'status',
           'createdAt'
         ]) &&
-        data.donorId is string &&
         nonBlank(data.title) &&
         data.title.size() <= 100 &&
         nonBlank(data.description) &&
@@ -196,7 +210,8 @@ service cloud.firestore {
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
         existsAfter(reservationPath(listingId)) &&
         getAfter(reservationPath(listingId)).data.receiverId == request.auth.uid &&
-        getAfter(reservationPath(listingId)).data.receiverId != resource.data.donorId &&
+        getAfter(reservationPath(listingId)).data.receiverId !=
+          get(listingOwnerPath(listingId)).data.donorId &&
         getAfter(reservationPath(listingId)).data.createdAt == request.time &&
         getAfter(reservationPath(listingId)).data.expiresAt is timestamp &&
         getAfter(reservationPath(listingId)).data.expiresAt > request.time &&
@@ -280,23 +295,23 @@ service cloud.firestore {
     }
 
     match /listings/{listingId} {
-      allow get, list: if signedIn();
+      allow get, list: if true;
 
       allow create: if signedIn() &&
         validListing(request.resource.data) &&
         request.resource.data.pickupAreaKey is string &&
         nonBlank(request.resource.data.pickupAreaKey) &&
-        request.resource.data.donorId == request.auth.uid &&
         request.resource.data.status == 'available' &&
-        request.resource.data.createdAt == request.time;
+        request.resource.data.createdAt == request.time &&
+        getAfter(listingOwnerPath(listingId)).data.donorId == request.auth.uid &&
+        getAfter(userListingPath(request.auth.uid, listingId)).data.createdAt ==
+          request.time;
 
       allow update: if validReservation(listingId) ||
         validHandover(listingId) ||
         validReservationCancel(listingId) ||
         validExpiredReservationRelease(listingId) ||
-        (signedIn() &&
-          resource.data.donorId == request.auth.uid &&
-          request.resource.data.donorId == resource.data.donorId &&
+        (isOwner(listingId) &&
           validListing(request.resource.data) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'title',
@@ -319,11 +334,23 @@ service cloud.firestore {
 
       allow delete: if false;
 
+      match /private/owner {
+        allow get: if isOwner(listingId);
+
+        allow create: if signedIn() &&
+          request.resource.data.keys().hasOnly(['donorId']) &&
+          request.resource.data.donorId == request.auth.uid &&
+          getAfter(listingPath(listingId)).data.status == 'available' &&
+          getAfter(listingPath(listingId)).data.createdAt == request.time;
+
+        allow update, delete: if false;
+      }
+
       match /private/pickup {
         allow read: if canReadPickupPoint(listingId);
 
         allow create, update: if signedIn() &&
-          getAfter(listingPath(listingId)).data.donorId == request.auth.uid &&
+          getAfter(listingOwnerPath(listingId)).data.donorId == request.auth.uid &&
           request.resource.data.keys().hasOnly(['latitude', 'longitude']) &&
           request.resource.data.latitude is number &&
           request.resource.data.latitude >= -90 &&
@@ -359,7 +386,7 @@ service cloud.firestore {
             request.time + duration.value(48, 'h') &&
           request.resource.data.slotId in ['slot-1', 'slot-2', 'slot-3'] &&
           request.resource.data.receiverId !=
-            get(listingPath(listingId)).data.donorId &&
+            get(listingOwnerPath(listingId)).data.donorId &&
           getAfter(listingPath(listingId)).data.status == 'reserved' &&
           validReservationSlotAfter(listingId, request.resource.data);
 
@@ -439,6 +466,33 @@ service cloud.firestore {
               request.time &&
             getAfter(reservationPath(resource.data.listingId)).data.handoverToken ==
               get(handoverCodePath(resource.data.listingId)).data.token));
+    }
+
+    match /users/{userId}/private/listings/items/{listingId} {
+      allow get, list: if signedIn() && request.auth.uid == userId;
+
+      allow create: if signedIn() &&
+        request.auth.uid == userId &&
+        request.resource.data.keys().hasOnly(['createdAt']) &&
+        request.resource.data.createdAt == request.time &&
+        getAfter(listingOwnerPath(listingId)).data.donorId == userId;
+
+      allow update, delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if signedIn() && request.auth.uid == userId;
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    match /config/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /moderation_queue/{queueId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
     }
 
     match /reports/{reportId} {

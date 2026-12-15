@@ -29,9 +29,10 @@ final class SharedPreferencesAppPreferencesRepository
       throw const FormatException('Stored app preferences must be an object.');
     }
     final schemaVersion = decoded['schemaVersion'];
-    if (schemaVersion != 1 &&
-        schemaVersion != 2 &&
-        schemaVersion != _schemaVersion) {
+    if (schemaVersion is! int ||
+        (schemaVersion != 1 &&
+            schemaVersion != 2 &&
+            schemaVersion != _schemaVersion)) {
       throw FormatException(
         'Unsupported app preferences schema: $schemaVersion.',
       );

@@ -5,7 +5,7 @@ service firebase.storage {
     function listingOwner(listingId) {
       return request.auth != null &&
         firestore.get(
-          /databases/(default)/documents/listings/$(listingId)
+          /databases/(default)/documents/listings/$(listingId)/private/owner
         ).data.donorId == request.auth.uid;
     }
 

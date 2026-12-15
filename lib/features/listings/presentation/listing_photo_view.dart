@@ -15,6 +15,14 @@ class ListingPhotoView extends ConsumerWidget {
     if (listing.imagePaths.isEmpty) {
       return const SizedBox.shrink();
     }
+    if (!ref.watch(firebaseRuntimeConfigProvider).hasStorageBucket) {
+      return SizedBox(
+        height: height,
+        child: const Center(
+          child: Text('Fotoğrafı göstermek için Firebase Storage gerekir.'),
+        ),
+      );
+    }
 
     return ref
         .watch(listingImageUrlProvider(listing.imagePaths.first))

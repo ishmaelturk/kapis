@@ -23,6 +23,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   final _passwordController = TextEditingController();
   bool _isCreatingAccount = false;
   bool _isWorking = false;
+  bool _serverVerifiedStudent = false;
   String? _message;
   String? _errorMessage;
 
@@ -64,6 +65,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   Future<void> _refreshStudentVerification(AuthRepository repository) async {
     await _runAction(() async {
       final verified = await repository.refreshStudentVerification();
+      setState(() {
+        _serverVerifiedStudent = verified;
+      });
       _message = verified
           ? 'Öğrenci e-postası doğrulandı.'
           : 'E-postadaki bağlantıyı açtıktan sonra tekrar kontrol et.';
@@ -177,7 +181,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
 
     final validator = ref.watch(studentEmailDomainValidatorProvider);
     final isEligible = validator.isEligible(account.email ?? '');
-    final hasVerifiedStudentBadge = account.emailVerified && isEligible;
+    final hasVerifiedStudentBadge =
+        _serverVerifiedStudent || account.verifiedStudent;
 
     return ListView(
       padding: const EdgeInsets.all(24),

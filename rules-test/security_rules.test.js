@@ -9,11 +9,18 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   Timestamp,
+  collection,
   doc,
+  getDocs,
   getDoc,
+  limit,
+  orderBy,
+  query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { ref, uploadBytes } from 'firebase/storage';
@@ -25,8 +32,7 @@ const handoverToken = 'a'.repeat(43);
 const reservationSlotIds = ['slot-1', 'slot-2', 'slot-3'];
 let testEnv;
 
-const listingData = (donorId, overrides = {}) => ({
-  donorId,
+const listingData = (_donorId, overrides = {}) => ({
   title: 'Desk',
   description: 'A sturdy desk.',
   pickupArea: 'Kadıköy',
@@ -56,10 +62,59 @@ function reservationSlotRef(firestore, userId, slotId) {
   );
 }
 
-async function seedListing(id = listingId, donorId = 'donor-1', status = 'available') {
+function userListingRef(firestore, userId, id) {
+  return doc(firestore, `users/${userId}/private/listings/items/${id}`);
+}
+
+async function createListing(
+  firestore,
+  id = listingId,
+  donorId = 'donor-1',
+  overrides = {},
+) {
+  const batch = writeBatch(firestore);
+  batch.set(listingRef(firestore, id), listingData(donorId, overrides));
+  batch.set(privateRef(firestore, id, 'owner'), { donorId });
+  batch.set(userListingRef(firestore, donorId, id), {
+    createdAt: serverTimestamp(),
+  });
+  await batch.commit();
+}
+
+async function createListingTransaction(firestore, id, donorId, overrides = {}) {
+  const publicListing = listingRef(firestore, id);
+  const owner = privateRef(firestore, id, 'owner');
+  const pickup = privateRef(firestore, id, 'pickup');
+  const userListing = userListingRef(firestore, donorId, id);
+  await runTransaction(firestore, async (transaction) => {
+    const existing = await transaction.get(publicListing);
+    assert.equal(existing.exists(), false);
+    transaction.set(
+      publicListing,
+      listingData(donorId, {
+        title: `Listing ${id}`,
+        ...overrides,
+      }),
+    );
+    transaction.set(owner, { donorId });
+    transaction.set(pickup, { latitude: 41, longitude: 29 });
+    transaction.set(userListing, { createdAt: serverTimestamp() });
+  });
+}
+
+async function seedListing(
+  id = listingId,
+  donorId = 'donor-1',
+  status = 'available',
+) {
   await testEnv.withSecurityRulesDisabled(async (context) => {
-    await setDoc(doc(context.firestore(), `listings/${id}`), {
+    const firestore = context.firestore();
+    await setDoc(doc(firestore, `listings/${id}`), {
       ...listingData(donorId, { status, createdAt: Timestamp.now() }),
+    });
+    await setDoc(privateRef(firestore, id, 'owner'), { donorId });
+    await setDoc(userListingRef(firestore, donorId, id), {
+      createdAt: Timestamp.now(),
     });
   });
 }
@@ -172,60 +227,125 @@ after(async () => {
 describe('Firestore listing rules', () => {
   it('accepts a valid listing created by its donor', async () => {
     const firestore = testEnv.authenticatedContext('donor-1').firestore();
-    await assertSucceeds(
-      setDoc(listingRef(firestore), listingData('donor-1')),
-    );
+    await assertSucceeds(createListing(firestore));
   });
 
-  it('requires sign-in to read public listing documents', async () => {
+  it('lets multiple donors and verified students publish and search their listings', async () => {
+    const accounts = [
+      { uid: 'donor-a', claims: {} },
+      { uid: 'student-a', claims: { verifiedStudent: true } },
+      { uid: 'student-b', claims: { verifiedStudent: true } },
+    ];
+
+    for (const account of accounts) {
+      const firestore = testEnv
+        .authenticatedContext(account.uid, account.claims)
+        .firestore();
+      await assertSucceeds(
+        createListingTransaction(firestore, `${account.uid}-kadikoy`, account.uid, {
+          pickupArea: 'Kadıköy',
+          pickupAreaKey: 'kadikoy',
+        }),
+      );
+      await assertSucceeds(
+        createListingTransaction(firestore, `${account.uid}-uskudar`, account.uid, {
+          pickupArea: 'Üsküdar',
+          pickupAreaKey: 'uskudar',
+        }),
+      );
+      const ownedListings = await assertSucceeds(
+        getDocs(collection(firestore, `users/${account.uid}/private/listings/items`)),
+      );
+      assert.equal(ownedListings.size, 2);
+    }
+
+    const guest = testEnv.unauthenticatedContext().firestore();
+    const allListings = await assertSucceeds(
+      getDocs(
+        query(
+          collection(guest, 'listings'),
+          where('status', '==', 'available'),
+          orderBy('createdAt', 'desc'),
+          limit(30),
+        ),
+      ),
+    );
+    const kadikoyListings = await assertSucceeds(
+      getDocs(
+        query(
+          collection(guest, 'listings'),
+          where('status', '==', 'available'),
+          where('pickupAreaKey', '==', 'kadikoy'),
+          orderBy('createdAt', 'desc'),
+          limit(30),
+        ),
+      ),
+    );
+
+    assert.equal(allListings.size, 6);
+    assert.equal(kadikoyListings.size, 3);
+    assert.ok(allListings.docs.every((listing) => !('donorId' in listing.data())));
+  });
+
+  it('allows guests to read public listings without exposing donor IDs', async () => {
     await seedListing();
     const guest = testEnv.unauthenticatedContext().firestore();
     const signedIn = testEnv.authenticatedContext('receiver-1').firestore();
 
-    await assertFails(getDoc(listingRef(guest)));
+    const publicListing = await assertSucceeds(getDoc(listingRef(guest)));
+    assert.equal(publicListing.data()?.donorId, undefined);
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(guest, 'listings'),
+          where('status', '==', 'available'),
+        ),
+      ),
+    );
     await assertSucceeds(getDoc(listingRef(signedIn)));
+    await assertFails(getDoc(privateRef(guest, listingId, 'owner')));
+    const donor = testEnv.authenticatedContext('donor-1').firestore();
+    const stranger = testEnv.authenticatedContext('stranger').firestore();
+    await assertSucceeds(getDoc(privateRef(donor, listingId, 'owner')));
+    await assertFails(getDoc(privateRef(stranger, listingId, 'owner')));
+    await assertFails(getDoc(userListingRef(stranger, 'donor-1', listingId)));
+    await assertSucceeds(getDoc(userListingRef(donor, 'donor-1', listingId)));
   });
 
   it('accepts one valid image path and rejects malformed image paths', async () => {
     const firestore = testEnv.authenticatedContext('donor-1').firestore();
     await assertSucceeds(
-      setDoc(
-        listingRef(firestore, 'with-image'),
-        listingData('donor-1', {
-          imagePaths: ['listing-images/with-image/primary'],
-        }),
-      ),
-    );
-    await assertSucceeds(
-      updateDoc(listingRef(firestore, 'with-image'), {
+      createListing(firestore, 'with-image', 'donor-1', {
         imagePaths: ['listing-images/with-image/primary'],
       }),
     );
-    await assertFails(
-      setDoc(
-        listingRef(firestore, 'bad-image'),
-        listingData('donor-1', { imagePaths: ['https://example.com/image.jpg'] }),
+    await assertSucceeds(
+      updateDoc(
+        listingRef(firestore, 'with-image'),
+        { imagePaths: ['listing-images/with-image/primary'] },
       ),
     );
     await assertFails(
-      setDoc(
-        listingRef(firestore, 'many-images'),
-        listingData('donor-1', {
-          imagePaths: [
-            'listing-images/many-images/first',
-            'listing-images/many-images/second',
-          ],
-        }),
-      ),
+      createListing(firestore, 'bad-image', 'donor-1', {
+        imagePaths: ['https://example.com/image.jpg'],
+      }),
+    );
+    await assertFails(
+      createListing(firestore, 'many-images', 'donor-1', {
+        imagePaths: [
+          'listing-images/many-images/first',
+          'listing-images/many-images/second',
+        ],
+      }),
     );
   });
 
   it('requires normalized keys for new listings but lets legacy listings be withdrawn', async () => {
     const donorDb = testEnv.authenticatedContext('donor-1').firestore();
-    const withoutKey = listingData('donor-1');
-    delete withoutKey.pickupAreaKey;
     await assertFails(
-      setDoc(listingRef(donorDb, 'missing-area-key'), withoutKey),
+      createListing(donorDb, 'missing-area-key', 'donor-1', {
+        pickupAreaKey: null,
+      }),
     );
 
     await testEnv.withSecurityRulesDisabled(async (context) => {
@@ -237,6 +357,14 @@ describe('Firestore listing rules', () => {
         doc(context.firestore(), 'listings/legacy-listing'),
         legacy,
       );
+      await setDoc(
+        privateRef(context.firestore(), 'legacy-listing', 'owner'),
+        { donorId: 'donor-1' },
+      );
+      await setDoc(
+        userListingRef(context.firestore(), 'donor-1', 'legacy-listing'),
+        { createdAt: Timestamp.now() },
+      );
     });
     await assertSucceeds(
       updateDoc(listingRef(donorDb, 'legacy-listing'), {
@@ -245,18 +373,16 @@ describe('Firestore listing rules', () => {
     );
   });
 
-  it('rejects a listing with a different donor id', async () => {
+  it('rejects attempts to attach another account as the private owner', async () => {
     const firestore = testEnv.authenticatedContext('donor-1').firestore();
     await assertFails(
-      setDoc(listingRef(firestore), listingData('another-donor')),
+      createListing(firestore, listingId, 'another-donor'),
     );
   });
 
   it('accepts create-only reports from signed-in users and hides reports', async () => {
     const donorDb = testEnv.authenticatedContext('donor-1').firestore();
-    await assertSucceeds(
-      setDoc(listingRef(donorDb), listingData('donor-1')),
-    );
+    await assertSucceeds(createListing(donorDb));
     const reporterDb = testEnv.authenticatedContext('reporter-1').firestore();
     const report = doc(reporterDb, 'reports/report-1');
     await assertSucceeds(
@@ -266,6 +392,13 @@ describe('Firestore listing rules', () => {
         reason: 'spam',
         createdAt: serverTimestamp(),
       }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const adminDb = testEnv
+      .authenticatedContext('admin-1', { admin: true })
+      .firestore();
+    await assertSucceeds(
+      getDoc(doc(adminDb, 'moderation_queue/report-1')),
     );
     await assertFails(getDoc(report));
     await assertFails(updateDoc(report, { reason: 'other' }));
@@ -287,25 +420,53 @@ describe('Firestore listing rules', () => {
     );
   });
 
+  it('makes student verification server-owned and admin moderation queue admin-only', async () => {
+    const studentDb = testEnv
+      .authenticatedContext('student-1', { verifiedStudent: false })
+      .firestore();
+    await assertFails(
+      setDoc(doc(studentDb, 'users/student-1'), {
+        verifiedStudent: true,
+      }),
+    );
+
+    const nonAdminDb = testEnv.authenticatedContext('user-1').firestore();
+    await assertFails(
+      getDoc(doc(nonAdminDb, 'moderation_queue/report-1')),
+    );
+    await assertFails(
+      setDoc(doc(nonAdminDb, 'moderation_queue/report-1'), {
+        status: 'open',
+      }),
+    );
+
+    const adminDb = testEnv
+      .authenticatedContext('admin-1', { admin: true })
+      .firestore();
+    await assertSucceeds(
+      getDoc(doc(adminDb, 'moderation_queue/report-1')),
+    );
+  });
+
   it('rejects extra fields, client timestamps, and invalid enum values', async () => {
     const firestore = testEnv.authenticatedContext('donor-1').firestore();
     await assertFails(
-      setDoc(
-        listingRef(firestore, 'extra-field'),
-        listingData('donor-1', { internalNote: 'private' }),
-      ),
+      createListing(firestore, 'extra-field', 'donor-1', {
+        internalNote: 'private',
+      }),
     );
     await assertFails(
-      setDoc(
-        listingRef(firestore, 'client-time'),
-        listingData('donor-1', { createdAt: Timestamp.now() }),
-      ),
+      createListing(firestore, 'public-owner-id', 'donor-1', {
+        donorId: 'private-user-id',
+      }),
     );
     await assertFails(
-      setDoc(
-        listingRef(firestore, 'bad-enum'),
-        listingData('donor-1', { category: 'unknown' }),
-      ),
+      createListing(firestore, 'client-time', 'donor-1', {
+        createdAt: Timestamp.now(),
+      }),
+    );
+    await assertFails(
+      createListing(firestore, 'bad-enum', 'donor-1', { category: 'unknown' }),
     );
   });
 
@@ -323,19 +484,14 @@ describe('Firestore listing rules', () => {
 
     for (const [index, overrides] of invalidListings.entries()) {
       await assertFails(
-        setDoc(
-          listingRef(firestore, `invalid-${index}`),
-          listingData('donor-1', overrides),
-        ),
+        createListing(firestore, `invalid-${index}`, 'donor-1', overrides),
       );
     }
   });
 
   it('allows the donor to edit and withdraw an available listing', async () => {
     const firestore = testEnv.authenticatedContext('donor-1').firestore();
-    await assertSucceeds(
-      setDoc(listingRef(firestore), listingData('donor-1')),
-    );
+    await assertSucceeds(createListing(firestore));
     await assertSucceeds(
       updateDoc(listingRef(firestore), { title: 'Updated desk' }),
     );
@@ -352,9 +508,7 @@ describe('Firestore listing rules', () => {
 
   it('rejects reserving your own listing, an already reserved listing, and a second reservation', async () => {
     const donorDb = testEnv.authenticatedContext('donor-1').firestore();
-    await assertSucceeds(
-      setDoc(listingRef(donorDb), listingData('donor-1')),
-    );
+    await assertSucceeds(createListing(donorDb));
     await assertFails(reserve(listingId, 'donor-1'));
 
     await seedListing('reserved-listing', 'donor-2', 'reserved');
@@ -506,9 +660,7 @@ describe('Firestore listing rules', () => {
 describe('Storage listing image rules', () => {
   async function seedOwnedListing() {
     const firestore = testEnv.authenticatedContext('donor-1').firestore();
-    await assertSucceeds(
-      setDoc(listingRef(firestore), listingData('donor-1')),
-    );
+    await assertSucceeds(createListing(firestore));
   }
 
   it('allows an owner to upload a supported image', async () => {

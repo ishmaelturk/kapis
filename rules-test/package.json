@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "mocha security_rules.test.js --timeout 15000",
-    "test:emulators": "firebase emulators:exec --config ../firebase.json --project demo-kapis --only firestore,storage \"npm test\""
+    "test:emulators": "firebase emulators:exec --config ../firebase.json --project demo-kapis --only auth,functions,firestore,storage \"npm test && npm --prefix ../functions test\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",

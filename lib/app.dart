@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'application/app_preferences_controller.dart';
 import 'domain/models/app_preferences.dart';
+import 'features/admin/presentation/admin_screen.dart';
 import 'features/listings/presentation/listing_discovery_screen.dart';
 
 class KapisApp extends ConsumerWidget {
@@ -62,6 +63,7 @@ class KapisApp extends ConsumerWidget {
         );
       },
       home: const ListingDiscoveryScreen(),
+      routes: {'/admin': (context) => const AdminScreen()},
     );
   }
 }

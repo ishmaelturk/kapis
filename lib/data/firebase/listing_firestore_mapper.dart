@@ -11,7 +11,6 @@ final class ListingFirestoreMapper {
 
   Map<String, Object?> toDocument(Listing listing) {
     return {
-      'donorId': listing.donorId,
       'title': listing.title,
       'description': listing.description,
       'pickupArea': listing.pickupArea,
@@ -28,6 +27,11 @@ final class ListingFirestoreMapper {
   }
 
   Listing fromDocument(String id, Map<String, dynamic> document) {
+    if (document.containsKey('donorId')) {
+      throw const FormatException(
+        'Donor identity must not be stored in public listing data.',
+      );
+    }
     if (document.containsKey('pickupCoordinates')) {
       throw const FormatException(
         'Exact pickup coordinates must not be stored in public listing data.',
@@ -62,7 +66,6 @@ final class ListingFirestoreMapper {
 
     return Listing(
       id: id,
-      donorId: _requiredString(document, 'donorId'),
       title: _requiredString(document, 'title'),
       description: _requiredString(document, 'description'),
       pickupArea: pickupArea,

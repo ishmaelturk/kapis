@@ -203,7 +203,6 @@ Listing _listing({
 }) {
   return Listing(
     id: id,
-    donorId: 'donor',
     title: title,
     description: description,
     pickupArea: 'Kadıköy',

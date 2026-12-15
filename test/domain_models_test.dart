@@ -21,7 +21,6 @@ void main() {
       final tags = ['desk'];
       final listing = Listing(
         id: 'listing-1',
-        donorId: 'donor-1',
         title: 'Desk',
         description: 'A sturdy desk.',
         pickupArea: 'Kadıköy',
@@ -45,7 +44,6 @@ void main() {
       expect(
         () => Listing(
           id: 'listing-1',
-          donorId: 'donor-1',
           title: ' ',
           description: 'A sturdy desk.',
           pickupArea: 'Kadıköy',

@@ -1,5 +1,10 @@
 # Kapış
 
+Personal project. Source is public for reference; no license is granted for reuse, and contributions are not solicited.
+
+See [Development](docs/DEVELOPMENT.md), [Architecture](docs/ARCHITECTURE.md),
+and [API data map](docs/API.md) for maintenance notes.
+
 Kapış is a pick-up-only (Gel-Al) donation app for usable second-hand items and
 furniture. It is open to people across cities and neighborhoods; student
 verification is optional.
@@ -30,6 +35,15 @@ platform configuration are local-only; never commit `.env` files,
 `lib/firebase_options.dart`, `android/app/google-services.json`, or
 `macos/Runner/GoogleService-Info.plist`.
 
+Server-side student verification and moderation are implemented in
+`functions/`. Student verification starts with an empty allowlist; configure
+`config/universities.approvedDomains` with exact institution domains before
+enabling verification. Admin moderation requires an `admin: true` custom claim.
+
+Expired reservations are cleaned by a scheduled Cloud Function every 10 minutes.
+Android and iOS can report uncaught Flutter and zone errors to Firebase
+Crashlytics; logging is controlled by the `KAPIS_LOG_LEVEL` Dart define.
+
 The app initializes a versioned SQLite database (`kapis.db`) at startup. The
 initial schema contains a public listing cache table and indexes; exact pickup
 coordinates are intentionally excluded. Native builds bundle SQLite through
@@ -45,11 +59,12 @@ the generated platform files. Create an ignored `firebase.local.json` with
 `KAPIS_FIREBASE_API_KEY`, `KAPIS_FIREBASE_ANDROID_APP_ID`,
 `KAPIS_FIREBASE_MACOS_APP_ID`, `KAPIS_FIREBASE_WEB_APP_ID`,
 `KAPIS_FIREBASE_WEB_APPCHECK_SITE_KEY`, `KAPIS_FIREBASE_MESSAGING_SENDER_ID`,
-`KAPIS_FIREBASE_PROJECT_ID`, and `KAPIS_FIREBASE_STORAGE_BUCKET`. Optionally
-set `KAPIS_STUDENT_EMAIL_DOMAINS` to a comma-separated list of approved
-institution domains. Student verification uses Firebase Auth email verification
-and local suffix checks only; no external student-verification provider/API is
-called.
+and `KAPIS_FIREBASE_PROJECT_ID`. `KAPIS_FIREBASE_STORAGE_BUCKET` is optional;
+without Firebase Storage, authentication and Firestore still work, but listing
+image upload and display are unavailable. Optionally set
+`KAPIS_STUDENT_EMAIL_DOMAINS` to a comma-separated list of approved institution
+domains. Student verification uses Firebase Auth email verification and local
+suffix checks only; no external student-verification provider/API is called.
 Enable Email/Password sign-in in the Firebase Authentication console before
 using account operations.
 Firebase App Check is activated after Firebase initialization: Android release
@@ -82,11 +97,15 @@ Firestore subdocument protected by `firestore.rules`. Public map coordinates
 are rounded to two decimal places. The 100 m geofence uses device location and
 reported accuracy as a client-side gate; it is not tamper-proof server
 attestation. The QR token and Firestore rules authorize the handover.
-Discovery requires sign-in. Listing documents retain the donor UID for
-ownership checks, but Firestore rules prevent unauthenticated clients from
-reading listings. Signed-in users can report an item; reports are create-only
-and unreadable by app clients. A reported item is hidden from the reporter for
-the current discovery session; global moderation tooling is not included.
+Discovery is public and does not require sign-in. Public listing documents
+contain no donor UID; ownership is stored in private Firestore documents.
+Sign-in is required to post, reserve, or report. Before deploying the public-read
+rules to a project with existing listings, migrate them with
+`npm run migrate:listing-owners -- --project <project-id>` from `functions/`
+(dry run), then add `--apply`. Signed-in users can report an item; reports are
+create-only and unreadable by app clients. A reported item is hidden from the
+reporter for the current discovery session; global moderation tooling is not
+included.
 Firestore rules reject whitespace-only listing text and tags that are blank,
 non-string, or longer than 32 characters. The client trims submitted tags and
 skips/logs malformed legacy listing documents individually so they cannot take

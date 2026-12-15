@@ -204,6 +204,9 @@ class _ListingFormScreenState extends ConsumerState<ListingFormScreen> {
   }
 
   Future<void> _submit() async {
+    final storageAvailable = ref
+        .read(firebaseRuntimeConfigProvider)
+        .hasStorageBucket;
     if (_formKey.currentState?.validate() != true) {
       return;
     }
@@ -240,7 +243,7 @@ class _ListingFormScreenState extends ConsumerState<ListingFormScreen> {
               pickupCoordinates: pickupCoordinates,
             );
       final photo = _suggestionPhoto;
-      if (photo != null) {
+      if (photo != null && storageAvailable) {
         try {
           final storage = await ref.read(listingImageStorageProvider.future);
           final path = await storage.uploadImage(
@@ -273,12 +276,15 @@ class _ListingFormScreenState extends ConsumerState<ListingFormScreen> {
       if (!mounted) {
         return;
       }
+      final successMessage = widget.listing == null
+          ? '“${listing.title}” bağış ilanı yayınlandı.'
+          : '“${listing.title}” ilanı güncellendi.';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            widget.listing == null
-                ? '“${listing.title}” bağış ilanı yayınlandı.'
-                : '“${listing.title}” ilanı güncellendi.',
+            photo != null && !storageAvailable
+                ? '$successMessage Firebase Storage olmadığı için fotoğraf eklenmedi.'
+                : successMessage,
           ),
         ),
       );
@@ -310,7 +316,7 @@ class _ListingFormScreenState extends ConsumerState<ListingFormScreen> {
     }
     if (widget.listing == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
+        const SnackBar(
           content: Text(
             'İlan yayınlandı ancak fotoğraf yüklenemedi. Daha sonra '
             'Bağışlarım bölümünden tekrar deneyebilirsin.',
@@ -325,6 +331,9 @@ class _ListingFormScreenState extends ConsumerState<ListingFormScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final storageAvailable = ref
+        .watch(firebaseRuntimeConfigProvider)
+        .hasStorageBucket;
     final authState = ref.watch(authStateProvider);
     if (authState.hasError) {
       return Scaffold(
@@ -440,10 +449,14 @@ class _ListingFormScreenState extends ConsumerState<ListingFormScreen> {
                 ),
               ],
               const SizedBox(height: 8),
-              const Text(
-                'Seçtiğin fotoğraf ilanda görünür. AI önerisi istediğinde '
-                'fotoğraf ve ilan metni Firebase AI’ya gönderilir; teslimat '
-                'konumu gönderilmez.',
+              Text(
+                storageAvailable
+                    ? 'Seçtiğin fotoğraf ilanda görünür. AI önerisi istediğinde '
+                          'fotoğraf ve ilan metni Firebase AI’ya gönderilir; '
+                          'teslimat konumu gönderilmez.'
+                    : 'Firebase Storage etkin olmadığı için fotoğraf ilanda '
+                          'gösterilmez. Seçtiğin fotoğrafı AI önerisinde '
+                          'kullanabilirsin; teslimat konumu gönderilmez.',
               ),
               OutlinedButton.icon(
                 onPressed: _isSaving || _isSuggesting ? null : _suggestListing,

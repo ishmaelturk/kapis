@@ -1,12 +1,34 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'dart:async';
+
 import 'app.dart';
 import 'application/local_database_provider.dart';
+import 'core/error/crash_reporter.dart';
 
 void main() {
-  WidgetsFlutterBinding.ensureInitialized();
-  runApp(const ProviderScope(child: KapisBootstrap()));
+  final crashReporter = CrashReporter();
+  runZonedGuarded(
+    () {
+      WidgetsFlutterBinding.ensureInitialized();
+      crashReporter.enableIfSupported();
+      FlutterError.onError = (details) {
+        FlutterError.presentError(details);
+        unawaited(
+          crashReporter.recordError(
+            details.exception,
+            details.stack,
+            fatal: true,
+          ),
+        );
+      };
+      runApp(const ProviderScope(child: KapisBootstrap()));
+    },
+    (error, stackTrace) {
+      unawaited(crashReporter.recordError(error, stackTrace, fatal: true));
+    },
+  );
 }
 
 class KapisBootstrap extends ConsumerWidget {

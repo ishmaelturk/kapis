@@ -139,7 +139,6 @@ void main() {
 Listing _reservedListing() {
   return Listing(
     id: 'listing-1',
-    donorId: 'donor-1',
     title: 'Masa',
     description: 'Sağlam masa',
     pickupArea: 'Kadıköy',

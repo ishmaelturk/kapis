@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapis/app.dart';
+import 'package:kapis/application/listing_providers.dart';
 import 'package:kapis/application/app_preferences_controller.dart';
 import 'package:kapis/domain/models/app_preferences.dart';
+import 'package:kapis/domain/models/listing.dart';
 import 'package:kapis/domain/models/user_account.dart';
 import 'package:kapis/domain/repositories/app_preferences_repository.dart';
 import 'package:kapis/features/auth/presentation/auth_screen.dart';
@@ -262,6 +264,9 @@ Widget _buildApp(_MemoryPreferencesRepository preferences) {
           ),
         ),
       ),
+      myListingsProvider.overrideWith((ref) => Stream.value(const <Listing>[])),
+      availableListingsProvider(null)
+          .overrideWith((ref) => Stream.value(const <Listing>[])),
     ],
     child: const KapisApp(),
   );

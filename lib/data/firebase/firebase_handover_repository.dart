@@ -44,9 +44,6 @@ final class FirebaseHandoverRepository implements HandoverRepository {
       if (!listingSnapshot.exists || listing == null) {
         throw StateError('The listing no longer exists.');
       }
-      if (listing['donorId'] == user.uid) {
-        throw StateError('You cannot reserve your own listing.');
-      }
       if (listing['status'] != 'available') {
         throw StateError('This listing is no longer available.');
       }
@@ -211,10 +208,14 @@ final class FirebaseHandoverRepository implements HandoverRepository {
     final reservationReference = listingReference
         .collection('private')
         .doc('reservation');
+    final ownerReference = listingReference.collection('private').doc('owner');
 
     await _firestore.runTransaction<void>((transaction) async {
       final listingSnapshot = await transaction.get(listingReference);
       final reservationSnapshot = await transaction.get(reservationReference);
+      final ownerSnapshot = requireReceiver
+          ? null
+          : await transaction.get(ownerReference);
       final listing = listingSnapshot.data();
       final reservation = reservationSnapshot.data();
       if (!listingSnapshot.exists ||
@@ -229,7 +230,7 @@ final class FirebaseHandoverRepository implements HandoverRepository {
       }
       if (requireReceiver
           ? reservation['receiverId'] != userId
-          : listing['donorId'] != userId) {
+          : ownerSnapshot?.data()?['donorId'] != userId) {
         throw StateError('This reservation does not belong to this account.');
       }
 
@@ -315,17 +316,19 @@ final class FirebaseHandoverRepository implements HandoverRepository {
     final user = _requireUser();
     final token = _generateToken();
     final listingReference = _listings.doc(listingId);
+    final ownerReference = listingReference.collection('private').doc('owner');
     final handoverReference = listingReference
         .collection('private')
         .doc('handover');
 
     await _firestore.runTransaction<void>((transaction) async {
+      final ownerSnapshot = await transaction.get(ownerReference);
       final snapshot = await transaction.get(listingReference);
       final listing = snapshot.data();
       if (!snapshot.exists || listing == null) {
         throw StateError('The listing no longer exists.');
       }
-      if (listing['donorId'] != user.uid) {
+      if (ownerSnapshot.data()?['donorId'] != user.uid) {
         throw StateError('Only the donor can issue a handover code.');
       }
       if (listing['status'] != 'reserved') {

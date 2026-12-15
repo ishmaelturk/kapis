@@ -32,6 +32,9 @@ void main() {
           ),
           availableListingsProvider(null)
               .overrideWith((ref) => Stream.value(firstPage)),
+          myListingsProvider.overrideWith(
+            (ref) => Stream.value(const <Listing>[]),
+          ),
           listingRepositoryProvider.overrideWith((ref) async => repository),
         ],
         child: const MaterialApp(home: ListingDiscoveryScreen()),
@@ -54,7 +57,6 @@ void main() {
 Listing _listing(String id) {
   return Listing(
     id: id,
-    donorId: 'donor-1',
     title: 'Masa $id',
     description: 'Sağlam masa',
     pickupArea: 'Kadıköy',

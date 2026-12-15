@@ -39,6 +39,8 @@ final class FirebaseRuntimeConfig {
   final String projectId;
   final String storageBucket;
 
+  bool get hasStorageBucket => storageBucket.trim().isNotEmpty;
+
   FirebaseOptions toFirebaseOptions({
     required TargetPlatform platform,
     bool isWeb = kIsWeb,
@@ -61,7 +63,6 @@ final class FirebaseRuntimeConfig {
       if (messagingSenderId.trim().isEmpty)
         'KAPIS_FIREBASE_MESSAGING_SENDER_ID',
       if (projectId.trim().isEmpty) 'KAPIS_FIREBASE_PROJECT_ID',
-      if (storageBucket.trim().isEmpty) 'KAPIS_FIREBASE_STORAGE_BUCKET',
       if (isWeb && webAppCheckSiteKey.trim().isEmpty)
         'KAPIS_FIREBASE_WEB_APPCHECK_SITE_KEY',
     ];
@@ -74,7 +75,7 @@ final class FirebaseRuntimeConfig {
       appId: appId.trim(),
       messagingSenderId: messagingSenderId.trim(),
       projectId: projectId.trim(),
-      storageBucket: storageBucket.trim(),
+      storageBucket: hasStorageBucket ? storageBucket.trim() : null,
       authDomain: isWeb ? '${projectId.trim()}.firebaseapp.com' : null,
     );
   }

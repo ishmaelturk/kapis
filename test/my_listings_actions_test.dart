@@ -82,7 +82,6 @@ Widget _app({_FakeListingRepository? listingRepository}) {
 
 final _listing = Listing(
   id: 'listing-1',
-  donorId: 'donor-1',
   title: 'Masa',
   description: 'Sağlam masa',
   pickupArea: 'Kadıköy',

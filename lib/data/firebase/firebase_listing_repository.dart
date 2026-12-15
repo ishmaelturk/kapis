@@ -36,7 +36,6 @@ final class FirebaseListingRepository implements ListingRepository {
     final listingReference = _listings.doc();
     final listing = Listing(
       id: listingReference.id,
-      donorId: user.uid,
       title: draft.title,
       description: draft.description,
       pickupArea: draft.pickupArea,
@@ -49,6 +48,11 @@ final class FirebaseListingRepository implements ListingRepository {
     final pickupReference = listingReference
         .collection('private')
         .doc('pickup');
+    final ownerReference = listingReference.collection('private').doc('owner');
+    final userListingReference = _userListingReference(
+      user.uid,
+      listingReference.id,
+    );
 
     await _firestore.runTransaction<void>((transaction) async {
       final existing = await transaction.get(listingReference);
@@ -62,6 +66,10 @@ final class FirebaseListingRepository implements ListingRepository {
       transaction.set(pickupReference, {
         'latitude': pickupCoordinates.latitude,
         'longitude': pickupCoordinates.longitude,
+      });
+      transaction.set(ownerReference, {'donorId': user.uid});
+      transaction.set(userListingReference, {
+        'createdAt': FieldValue.serverTimestamp(),
       });
     });
 
@@ -85,14 +93,16 @@ final class FirebaseListingRepository implements ListingRepository {
     final pickupReference = listingReference
         .collection('private')
         .doc('pickup');
+    final ownerReference = listingReference.collection('private').doc('owner');
     final approximate = pickupCoordinates.approximateMapCoordinates;
     await _firestore.runTransaction<void>((transaction) async {
+      final ownerSnapshot = await transaction.get(ownerReference);
       final snapshot = await transaction.get(listingReference);
       final listing = snapshot.data();
       if (!snapshot.exists || listing == null) {
         throw StateError('The listing no longer exists.');
       }
-      if (listing['donorId'] != user.uid ||
+      if (ownerSnapshot.data()?['donorId'] != user.uid ||
           listing['status'] != ListingStatus.available.name) {
         throw StateError('Only your available listings can be edited.');
       }
@@ -126,13 +136,15 @@ final class FirebaseListingRepository implements ListingRepository {
       throw const AuthenticationRequiredException();
     }
     final reference = _listings.doc(listingId);
+    final ownerReference = reference.collection('private').doc('owner');
     await _firestore.runTransaction<void>((transaction) async {
+      final ownerSnapshot = await transaction.get(ownerReference);
       final snapshot = await transaction.get(reference);
       final listing = snapshot.data();
       if (!snapshot.exists || listing == null) {
         throw StateError('The listing no longer exists.');
       }
-      if (listing['donorId'] != user.uid ||
+      if (ownerSnapshot.data()?['donorId'] != user.uid ||
           listing['status'] != ListingStatus.available.name) {
         throw StateError('Only your available listings can be withdrawn.');
       }
@@ -160,12 +172,14 @@ final class FirebaseListingRepository implements ListingRepository {
     }
 
     final reference = _listings.doc(listingId);
+    final ownerReference = reference.collection('private').doc('owner');
     await _firestore.runTransaction<void>((transaction) async {
+      final ownerSnapshot = await transaction.get(ownerReference);
       final snapshot = await transaction.get(reference);
       final listing = snapshot.data();
       if (!snapshot.exists ||
           listing == null ||
-          listing['donorId'] != user.uid ||
+          ownerSnapshot.data()?['donorId'] != user.uid ||
           listing['status'] != ListingStatus.available.name) {
         throw StateError('Only your available listings can change photos.');
       }
@@ -260,17 +274,13 @@ final class FirebaseListingRepository implements ListingRepository {
     if (user == null) {
       throw const AuthenticationRequiredException();
     }
-    return _listings
-        .where('donorId', isEqualTo: user.uid)
+    return _userListings(user.uid)
         .orderBy('createdAt', descending: true)
         .limit(limit)
         .snapshots()
-        .map(
-          (snapshot) => _mapper.fromDocuments(
-            snapshot.docs.map(
-              (document) => (id: document.id, data: document.data()),
-            ),
-          ),
+        .asyncMap(
+          (snapshot) =>
+              _loadListings(snapshot.docs.map((document) => document.id)),
         );
   }
 
@@ -281,17 +291,14 @@ final class FirebaseListingRepository implements ListingRepository {
       throw const AuthenticationRequiredException();
     }
 
-    final baseQuery = _listings
-        .where('donorId', isEqualTo: user.uid)
+    final baseQuery = _userListings(user.uid)
         .orderBy('createdAt', descending: true);
     Query<Map<String, dynamic>> query = baseQuery;
     final listings = <Listing>[];
     while (true) {
       final page = await query.limit(_maximumPageSize).get();
       listings.addAll(
-        _mapper.fromDocuments(
-          page.docs.map((document) => (id: document.id, data: document.data())),
-        ),
+        await _loadListings(page.docs.map((document) => document.id)),
       );
       if (page.docs.length < _maximumPageSize) {
         return List.unmodifiable(listings);
@@ -309,6 +316,37 @@ final class FirebaseListingRepository implements ListingRepository {
       return null;
     }
     return _mapper.fromDocument(snapshot.id, document);
+  }
+
+  CollectionReference<Map<String, dynamic>> _userListings(String userId) {
+    return _firestore
+        .collection('users')
+        .doc(userId)
+        .collection('private')
+        .doc('listings')
+        .collection('items');
+  }
+
+  DocumentReference<Map<String, dynamic>> _userListingReference(
+    String userId,
+    String listingId,
+  ) {
+    return _userListings(userId).doc(listingId);
+  }
+
+  Future<List<Listing>> _loadListings(Iterable<String> listingIds) async {
+    final snapshots = await Future.wait(
+      listingIds.map((listingId) => _listings.doc(listingId).get()),
+    );
+    final documents = <({String id, Map<String, dynamic> data})>[];
+    for (final snapshot in snapshots) {
+      final data = snapshot.data();
+      if (!snapshot.exists || data == null) {
+        throw StateError('An owned listing no longer exists.');
+      }
+      documents.add((id: snapshot.id, data: data));
+    }
+    return _mapper.fromDocuments(documents);
   }
 
   void _validateDocumentId(String id) {

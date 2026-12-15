@@ -206,7 +206,9 @@ final class FirebaseListingMatchmaker implements ListingMatchmaker {
       (value) => value.name == categoryName,
     );
     final tags = decoded['tags'];
-    if (category.isEmpty || tags.any((tag) => tag is! String)) {
+    if (category.isEmpty ||
+        tags is! List ||
+        tags.any((Object? tag) => tag is! String)) {
       throw const FormatException(
         'AI listing suggestion contains invalid fields.',
       );

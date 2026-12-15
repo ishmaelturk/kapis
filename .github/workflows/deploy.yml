@@ -1,0 +1,48 @@
+name: Deploy
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "24"
+  JAVA_VERSION: "21"
+
+jobs:
+  firebase:
+    name: deploy / firebase
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - name: Confirm deployment configuration
+        run: |
+          if [ -z "${{ secrets.FIREBASE_PROJECT_ID }}" ]; then
+            echo "FIREBASE_PROJECT_ID is not configured; deployment skipped."
+            exit 0
+          fi
+      - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
+        if: ${{ secrets.FIREBASE_PROJECT_ID != '' }}
+        with:
+          create_credentials_file: true
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.2.1
+        if: ${{ secrets.FIREBASE_PROJECT_ID != '' }}
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install Firebase CLI
+        if: ${{ secrets.FIREBASE_PROJECT_ID != '' }}
+        run: npm install --global firebase-tools
+      - name: Deploy rules, indexes, and functions
+        if: ${{ secrets.FIREBASE_PROJECT_ID != '' }}
+        run: bash scripts/deploy.sh --project "${{ secrets.FIREBASE_PROJECT_ID }}"

@@ -29,7 +29,6 @@ enum ListingStatus { available, reserved, handedOver, withdrawn }
 final class Listing {
   Listing({
     required this.id,
-    required this.donorId,
     required this.title,
     required this.description,
     required this.pickupArea,
@@ -43,7 +42,6 @@ final class Listing {
   }) : tags = List.unmodifiable(tags.map((tag) => tag.trim())),
        imagePaths = List.unmodifiable(imagePaths) {
     _requireNonBlank(id, 'id');
-    _requireNonBlank(donorId, 'donorId');
     _validateListingFields(title, description, pickupArea, this.tags);
     if (this.imagePaths.length > 1 ||
         this.imagePaths.any(
@@ -60,7 +58,6 @@ final class Listing {
   }
 
   final String id;
-  final String donorId;
   final String title;
   final String description;
   final String pickupArea;

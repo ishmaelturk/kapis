@@ -1,0 +1,11 @@
+{
+  "KAPIS_FIREBASE_API_KEY": "replace-with-project-api-key",
+  "KAPIS_FIREBASE_ANDROID_APP_ID": "replace-with-android-app-id",
+  "KAPIS_FIREBASE_MACOS_APP_ID": "replace-with-macos-app-id",
+  "KAPIS_FIREBASE_WEB_APP_ID": "replace-with-web-app-id",
+  "KAPIS_FIREBASE_WEB_APPCHECK_SITE_KEY": "replace-with-recaptcha-site-key",
+  "KAPIS_FIREBASE_MESSAGING_SENDER_ID": "replace-with-messaging-sender-id",
+  "KAPIS_FIREBASE_PROJECT_ID": "replace-with-project-id",
+  "KAPIS_FIREBASE_STORAGE_BUCKET": "",
+  "KAPIS_STUDENT_EMAIL_DOMAINS": ""
+}

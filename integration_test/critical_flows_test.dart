@@ -1,0 +1,174 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:kapis/application/listing_providers.dart';
+import 'package:kapis/domain/models/handover_qr_payload.dart';
+import 'package:kapis/domain/models/listing.dart';
+import 'package:kapis/domain/models/pickup_coordinates.dart';
+import 'package:kapis/domain/models/user_account.dart';
+import 'package:kapis/domain/repositories/handover_repository.dart';
+import 'package:kapis/domain/repositories/listing_report_repository.dart';
+import 'package:kapis/features/listings/presentation/listing_discovery_screen.dart';
+import 'package:kapis/firebase/firebase_providers.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets(
+    'verified student account can receive and see an available listing',
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authStateProvider.overrideWith(
+              (ref) => Stream.value(
+                const UserAccount(
+                  id: 'student-1',
+                  email: 'student@uni.example.edu',
+                  emailVerified: true,
+                  verifiedStudent: true,
+                ),
+              ),
+            ),
+            availableListingsProvider(null)
+                .overrideWith((ref) => Stream.value([_listing()])),
+          ],
+          child: const MaterialApp(home: ListingDiscoveryScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Masa'), findsOneWidget);
+    },
+  );
+
+  testWidgets('listing reappears in discovery after reservation expires', (
+    tester,
+  ) async {
+    final listings = StreamController<List<Listing>>();
+    addTearDown(listings.close);
+    listings.add(const []);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith(
+            (ref) => Stream.value(_account('receiver-1')),
+          ),
+          availableListingsProvider(null)
+              .overrideWith((ref) => listings.stream),
+          handoverRepositoryProvider.overrideWith(
+            (ref) async => _FakeHandoverRepository(),
+          ),
+        ],
+        child: const MaterialApp(home: ListingDiscoveryScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Masa'), findsNothing);
+
+    listings.add([_listing()]);
+    await tester.pumpAndSettle();
+    expect(find.text('Masa'), findsOneWidget);
+  });
+
+  testWidgets('reported listing creates a moderation queue entry', (
+    tester,
+  ) async {
+    final reports = _FakeListingReportRepository();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith(
+            (ref) => Stream.value(_account('reporter-1')),
+          ),
+          availableListingsProvider(null)
+              .overrideWith((ref) => Stream.value([_listing()])),
+          listingReportRepositoryProvider.overrideWith((ref) async => reports),
+        ],
+        child: const MaterialApp(home: ListingDiscoveryScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('İlanı bildir'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Spam veya yanıltıcı ilan'));
+    await tester.pumpAndSettle();
+
+    expect(reports.queueEntry, isNotNull);
+    expect(reports.queueEntry!['listingId'], 'listing-1');
+  });
+}
+
+UserAccount _account(String id) {
+  return UserAccount(id: id, email: '$id@example.com', emailVerified: true);
+}
+
+Listing _listing() {
+  return Listing(
+    id: 'listing-1',
+    title: 'Masa',
+    description: 'Sağlam masa',
+    pickupArea: 'Kadıköy',
+    category: ListingCategory.tablesAndDesks,
+    condition: ItemCondition.good,
+    tags: const [],
+    approximateMapCoordinates: PickupCoordinates(latitude: 41, longitude: 29),
+    createdAt: DateTime.utc(2025),
+  );
+}
+
+final class _FakeListingReportRepository implements ListingReportRepository {
+  Map<String, dynamic>? queueEntry;
+
+  @override
+  Future<void> reportListing({
+    required String listingId,
+    required ListingReportReason reason,
+  }) async {
+    queueEntry = {
+      'listingId': listingId,
+      'reporterId': 'reporter-1',
+      'reason': reason.name,
+      'status': 'open',
+    };
+  }
+}
+
+final class _FakeHandoverRepository implements HandoverRepository {
+  @override
+  Future<void> cancelReservation(String listingId) async {}
+
+  @override
+  Future<void> confirmHandover(HandoverQrPayload payload) async {}
+
+  @override
+  Future<PickupCoordinates> getPickupCoordinates(String listingId) async {
+    return PickupCoordinates(latitude: 41.001, longitude: 29.001);
+  }
+
+  @override
+  Future<HandoverQrPayload> issueHandoverCode(String listingId) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> releaseReservation(
+    String listingId, {
+    bool withdraw = false,
+  }) async {}
+
+  @override
+  Future<void> reserveListing(String listingId) async {}
+
+  @override
+  Stream<List<Listing>> watchMyReservations() => Stream.value(const []);
+
+  @override
+  Stream<ListingStatus?> watchListingStatus(String listingId) =>
+      Stream.value(ListingStatus.available);
+}

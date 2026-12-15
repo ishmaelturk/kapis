@@ -1,18 +1,36 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 
 import '../../domain/models/user_account.dart';
 import '../../domain/repositories/auth_repository.dart';
 import '../../domain/services/student_email_domain_validator.dart';
 
 final class FirebaseAuthRepository implements AuthRepository {
-  const FirebaseAuthRepository(this._auth, this._studentEmailDomainValidator);
+  const FirebaseAuthRepository(
+    this._auth,
+    this._studentEmailDomainValidator,
+    this._functions,
+  );
 
   final FirebaseAuth _auth;
   final StudentEmailDomainValidator _studentEmailDomainValidator;
+  final FirebaseFunctions _functions;
 
   @override
   Stream<UserAccount?> watchUser() {
-    return _auth.userChanges().map(_toAccount);
+    return _auth.userChanges().asyncMap((user) async {
+      if (user == null) {
+        return null;
+      }
+      final claims = await user.getIdTokenResult();
+      return UserAccount(
+        id: user.uid,
+        email: user.email,
+        emailVerified: user.emailVerified,
+        verifiedStudent: claims.claims?['verifiedStudent'] == true,
+        isAdmin: claims.claims?['admin'] == true,
+      );
+    });
   }
 
   @override
@@ -78,10 +96,15 @@ final class FirebaseAuthRepository implements AuthRepository {
     await user.reload();
     final refreshedUser = _auth.currentUser;
     final email = refreshedUser?.email;
-    return refreshedUser != null &&
-        refreshedUser.emailVerified &&
-        email != null &&
-        _studentEmailDomainValidator.isEligible(email);
+    if (refreshedUser == null ||
+        !refreshedUser.emailVerified ||
+        email == null ||
+        !_studentEmailDomainValidator.isEligible(email)) {
+      return false;
+    }
+    await _functions.httpsCallable('verifyStudent').call<void>();
+    await refreshedUser.getIdToken(true);
+    return true;
   }
 
   UserAccount _requireAccount(User? user) {

@@ -5,14 +5,6 @@ import '../firebase/firebase_providers.dart';
 
 final availableListingsProvider = StreamProvider.autoDispose
     .family<List<Listing>, String?>((ref, area) async* {
-      final authState = ref.watch(authStateProvider);
-      if (authState.hasError) {
-        Error.throwWithStackTrace(authState.error!, authState.stackTrace!);
-      }
-      if (!authState.hasValue || authState.value == null) {
-        yield const <Listing>[];
-        return;
-      }
       final repository = await ref.watch(listingRepositoryProvider.future);
       yield* repository.watchAvailable(pickupArea: area);
     });

@@ -102,7 +102,9 @@ class _ListingDiscoveryScreenState
     setState(() => _actionError = null);
     try {
       final authState = ref.read(authStateProvider);
-      final user = authState.value ?? await ref.read(authStateProvider.future);
+      final user = authState.hasValue
+          ? authState.value
+          : await ref.read(authStateProvider.future);
       if (!mounted) {
         return;
       }
@@ -111,7 +113,12 @@ class _ListingDiscoveryScreenState
             .push(MaterialPageRoute<void>(builder: (_) => const AuthScreen()));
         return;
       }
-      if (listing.donorId == user.id) {
+      if (ref
+              .read(myListingsProvider)
+              .asData
+              ?.value
+              .any((ownedListing) => ownedListing.id == listing.id) ??
+          false) {
         return;
       }
       final confirmed = await showDialog<bool>(
@@ -166,7 +173,9 @@ class _ListingDiscoveryScreenState
 
   Future<void> _reportListing(Listing listing) async {
     final authState = ref.read(authStateProvider);
-    final user = authState.value ?? await ref.read(authStateProvider.future);
+    final user = authState.hasValue
+        ? authState.value
+        : await ref.read(authStateProvider.future);
     if (!mounted) {
       return;
     }
@@ -289,41 +298,16 @@ class _ListingDiscoveryScreenState
   Widget build(BuildContext context) {
     final listings = ref.watch(availableListingsProvider(_areaFilter));
     final authState = ref.watch(authStateProvider);
-    final userId = authState.value?.id;
+    final myListingIds = authState.hasValue && authState.value != null
+        ? ref
+                  .watch(myListingsProvider)
+                  .asData
+                  ?.value
+                  .map((listing) => listing.id)
+                  .toSet() ??
+              const <String>{}
+        : const <String>{};
     final drawer = _buildDrawer(context);
-
-    if (authState.hasError || !authState.hasValue || userId == null) {
-      final message = authState.hasError
-          ? userMessageFor(authState.error!)
-          : !authState.hasValue
-          ? null
-          : 'Bağışları keşfetmek için hesabına giriş yap.';
-      return Scaffold(
-        appBar: AppBar(title: const Text('Yakınındaki bağışlar')),
-        drawer: drawer,
-        body: Center(
-          child: authState.hasError || !authState.hasValue
-              ? message == null
-                    ? const CircularProgressIndicator()
-                    : Text(message)
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(message!),
-                    const SizedBox(height: 12),
-                    FilledButton(
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const AuthScreen(),
-                        ),
-                      ),
-                      child: const Text('Giriş yap'),
-                    ),
-                  ],
-                ),
-        ),
-      );
-    }
 
     return Scaffold(
       appBar: AppBar(title: const Text('Yakınındaki bağışlar')),
@@ -528,7 +512,7 @@ class _ListingDiscoveryScreenState
                                         '${listing.pickupArea}',
                                       ),
                                       const SizedBox(height: 12),
-                                      if (listing.donorId == userId)
+                                      if (myListingIds.contains(listing.id))
                                         const Text('Bu senin ilanındır.')
                                       else
                                         Column(

@@ -139,7 +139,6 @@ final _receiverReservation = _listing(
 Listing _listing(String id, ListingStatus status) {
   return Listing(
     id: id,
-    donorId: 'user-1',
     title: 'Masa',
     description: 'Sağlam masa',
     pickupArea: 'Kadıköy',

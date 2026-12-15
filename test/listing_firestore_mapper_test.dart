@@ -8,7 +8,6 @@ void main() {
   const mapper = ListingFirestoreMapper();
   final listing = Listing(
     id: 'listing-1',
-    donorId: 'donor-1',
     title: 'Desk',
     description: 'A sturdy desk.',
     pickupArea: 'Kadıköy',
@@ -32,6 +31,7 @@ void main() {
       });
 
       expect(document.containsKey('pickupCoordinates'), isFalse);
+      expect(document.containsKey('donorId'), isFalse);
       expect(document['pickupAreaKey'], 'kadikoy');
       expect(restored.id, listing.id);
       expect(restored.pickupArea, listing.pickupArea);
@@ -44,6 +44,17 @@ void main() {
       () => mapper.fromDocument(listing.id, {
         ...mapper.toDocument(listing),
         'pickupCoordinates': {'latitude': 41, 'longitude': 29},
+      }),
+      throwsFormatException,
+    );
+  });
+
+  test('rejects donor IDs in public listing documents', () {
+    expect(
+      () => mapper.fromDocument(listing.id, {
+        ...mapper.toDocument(listing),
+        'donorId': 'private-user-id',
+        'createdAt': Timestamp.fromDate(listing.createdAt),
       }),
       throwsFormatException,
     );
@@ -62,7 +73,6 @@ void main() {
   test('round-trips an optional listing image path', () {
     final withImage = Listing(
       id: listing.id,
-      donorId: listing.donorId,
       title: listing.title,
       description: listing.description,
       pickupArea: listing.pickupArea,
