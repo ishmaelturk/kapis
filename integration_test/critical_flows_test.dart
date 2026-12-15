@@ -11,6 +11,7 @@ import 'package:kapis/domain/models/pickup_coordinates.dart';
 import 'package:kapis/domain/models/user_account.dart';
 import 'package:kapis/domain/repositories/handover_repository.dart';
 import 'package:kapis/domain/repositories/listing_report_repository.dart';
+import 'package:kapis/features/auth/presentation/auth_screen.dart';
 import 'package:kapis/features/listings/presentation/listing_discovery_screen.dart';
 import 'package:kapis/firebase/firebase_providers.dart';
 import 'package:material_ui/material_ui.dart';
@@ -41,6 +42,53 @@ void main() {
     );
     expect(availableListings.single.title, 'Emulator fixture table');
   });
+
+  testWidgets(
+    'signed-out discovery browses real listings, opens the map, and gates actions',
+    (tester) async {
+      final firebase = await EmulatorFirebaseClient.create();
+      addTearDown(firebase.dispose);
+      await firebase.auth.signOut();
+      final repository = FirebaseListingRepository(
+        firebase.firestore,
+        firebase.auth,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authStateProvider.overrideWith((ref) => Stream.value(null)),
+            availableListingsProvider(null)
+                .overrideWith((ref) => repository.watchAvailable()),
+            myListingsProvider.overrideWith(
+              (ref) => Stream.value(const <Listing>[]),
+            ),
+          ],
+          child: const MaterialApp(home: ListingDiscoveryScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Emulator fixture table'), findsOneWidget);
+
+      await tester.tap(find.text('Haritada gör'));
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('Yaklaşık teslim bölgeleri'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Ayırt ve teslim al'));
+      await tester.tap(find.text('Ayırt ve teslim al'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AuthScreen), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('İlanı bildir'));
+      await tester.tap(find.text('İlanı bildir'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AuthScreen), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'verified student account can receive and see an available listing',

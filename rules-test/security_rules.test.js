@@ -293,8 +293,15 @@ describe('Firestore listing rules', () => {
     const signedIn = testEnv.authenticatedContext('receiver-1').firestore();
 
     const publicListing = await assertSucceeds(getDoc(listingRef(guest)));
-    assert.equal(publicListing.data()?.donorId, undefined);
-    await assertSucceeds(
+    const publicData = publicListing.data();
+    assert.equal(publicData?.status, 'available');
+    assert.equal(publicData?.donorId, undefined);
+    assert.equal(publicData?.pickupCoordinates, undefined);
+    assert.equal(publicData?.latitude, undefined);
+    assert.equal(publicData?.longitude, undefined);
+    assert.ok(typeof publicData?.approximateLatitude === 'number');
+    assert.ok(typeof publicData?.approximateLongitude === 'number');
+    const availableListings = await assertSucceeds(
       getDocs(
         query(
           collection(guest, 'listings'),
@@ -302,6 +309,7 @@ describe('Firestore listing rules', () => {
         ),
       ),
     );
+    assert.equal(availableListings.size, 1);
     await assertSucceeds(getDoc(listingRef(signedIn)));
     await assertFails(getDoc(privateRef(guest, listingId, 'owner')));
     const donor = testEnv.authenticatedContext('donor-1').firestore();
@@ -310,6 +318,64 @@ describe('Firestore listing rules', () => {
     await assertFails(getDoc(privateRef(stranger, listingId, 'owner')));
     await assertFails(getDoc(userListingRef(stranger, 'donor-1', listingId)));
     await assertSucceeds(getDoc(userListingRef(donor, 'donor-1', listingId)));
+  });
+
+  it('denies guests every private, user, report, and config read', async () => {
+    await seedListing();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const firestore = context.firestore();
+      await setDoc(privateRef(firestore, listingId, 'pickup'), {
+        latitude: 41.001,
+        longitude: 29.001,
+      });
+      await setDoc(privateRef(firestore, listingId, 'reservation'), {
+        receiverId: 'receiver-1',
+        createdAt: Timestamp.now(),
+        expiresAt: Timestamp.fromMillis(Date.now() + 60_000),
+        slotId: 'slot-1',
+      });
+      await setDoc(privateRef(firestore, listingId, 'handover'), {
+        token: handoverToken,
+        createdAt: Timestamp.now(),
+      });
+      await setDoc(reservationSlotRef(firestore, 'receiver-1', 'slot-1'), {
+        listingId,
+      });
+      await setDoc(doc(firestore, 'users/receiver-1'), {
+        verifiedStudent: true,
+      });
+      await setDoc(userListingRef(firestore, 'receiver-1', listingId), {
+        createdAt: Timestamp.now(),
+      });
+      await setDoc(doc(firestore, 'reports/report-1'), {
+        listingId,
+        reporterId: 'receiver-1',
+        reason: 'spam',
+        createdAt: Timestamp.now(),
+      });
+      await setDoc(doc(firestore, 'config/universities'), {
+        approvedDomains: ['university.example'],
+      });
+    });
+
+    const guest = testEnv.unauthenticatedContext().firestore();
+    const listingPrivateDocuments = [
+      privateRef(guest, listingId, 'owner'),
+      privateRef(guest, listingId, 'pickup'),
+      privateRef(guest, listingId, 'reservation'),
+      privateRef(guest, listingId, 'handover'),
+      reservationSlotRef(guest, 'receiver-1', 'slot-1'),
+      userListingRef(guest, 'receiver-1', listingId),
+    ];
+    for (const reference of listingPrivateDocuments) {
+      await assertFails(getDoc(reference));
+    }
+
+    await assertFails(getDoc(doc(guest, 'users/receiver-1')));
+    await assertFails(getDoc(doc(guest, 'reports/report-1')));
+    await assertFails(getDocs(collection(guest, 'reports')));
+    await assertFails(getDoc(doc(guest, 'config/universities')));
+    await assertFails(getDocs(collection(guest, 'config')));
   });
 
   it('accepts one valid image path and rejects malformed image paths', async () => {
