@@ -521,12 +521,8 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    match /moderation_queue/{queueId} {
-      allow get, list: if isAdmin();
-      allow create, update, delete: if false;
-    }
-
     match /reports/{reportId} {
+      allow get, list: if isAdmin();
       allow create: if signedIn() &&
         request.resource.data.keys().hasAll([
               'listingId',
@@ -541,8 +537,11 @@ service cloud.firestore {
               'createdAt'
         ]) &&
         request.resource.data.listingId is string &&
+        request.resource.data.listingId.matches('^[A-Za-z0-9_-]{1,128}$') &&
         exists(listingPath(request.resource.data.listingId)) &&
         request.resource.data.reporterId == request.auth.uid &&
+        reportId ==
+          request.resource.data.listingId + '_' + request.auth.uid &&
         request.resource.data.reason in [
               'spam',
               'inappropriate',
@@ -551,7 +550,7 @@ service cloud.firestore {
         ] &&
         request.resource.data.createdAt == request.time;
 
-      allow read, update, delete: if false;
+      allow update, delete: if false;
     }
   }
 }

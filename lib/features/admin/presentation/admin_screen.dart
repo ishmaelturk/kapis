@@ -35,7 +35,7 @@ class AdminScreen extends ConsumerWidget {
               data: (database) => functions.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (error, _) => Center(child: Text('$error')),
-                data: (firebaseFunctions) => _QueueView(
+                data: (firebaseFunctions) => _ReportsView(
                   database: database,
                   functions: firebaseFunctions,
                 ),
@@ -57,8 +57,8 @@ class AdminScreen extends ConsumerWidget {
   }
 }
 
-class _QueueView extends StatelessWidget {
-  const _QueueView({required this.database, required this.functions});
+class _ReportsView extends StatelessWidget {
+  const _ReportsView({required this.database, required this.functions});
 
   final FirebaseFirestore database;
   final FirebaseFunctions functions;
@@ -66,10 +66,7 @@ class _QueueView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: database
-          .collection('moderation_queue')
-          .where('status', isEqualTo: 'open')
-          .snapshots(),
+      stream: database.collection('reports').snapshots(),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return Center(child: Text('${snapshot.error}'));
@@ -94,7 +91,6 @@ class _QueueView extends StatelessWidget {
                     .httpsCallable('moderateListing')
                     .call<Map<String, dynamic>>({
                       'listingId': data['listingId'],
-                      'reportId': entry.id,
                       'action': 'withdraw',
                     }),
                 child: const Text('İlanı kaldır'),

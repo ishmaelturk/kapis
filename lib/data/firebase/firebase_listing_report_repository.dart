@@ -25,7 +25,8 @@ final class FirebaseListingReportRepository implements ListingReportRepository {
       throw const AuthenticationRequiredException();
     }
 
-    await _firestore.collection('reports').add({
+    final reportId = '${listingId}_${user.uid}';
+    await _firestore.collection('reports').doc(reportId).set({
       'listingId': listingId,
       'reporterId': user.uid,
       'reason': reason.name,

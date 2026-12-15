@@ -446,11 +446,11 @@ describe('Firestore listing rules', () => {
     );
   });
 
-  it('accepts create-only reports from signed-in users and hides reports', async () => {
+  it('lets a user report once and lets only admins read reports', async () => {
     const donorDb = testEnv.authenticatedContext('donor-1').firestore();
     await assertSucceeds(createListing(donorDb));
     const reporterDb = testEnv.authenticatedContext('reporter-1').firestore();
-    const report = doc(reporterDb, 'reports/report-1');
+    const report = doc(reporterDb, `reports/${listingId}_reporter-1`);
     await assertSucceeds(
       setDoc(report, {
         listingId,
@@ -459,17 +459,27 @@ describe('Firestore listing rules', () => {
         createdAt: serverTimestamp(),
       }),
     );
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await assertFails(
+      setDoc(report, {
+        listingId,
+        reporterId: 'reporter-1',
+        reason: 'spam',
+        createdAt: serverTimestamp(),
+      }),
+    );
     const adminDb = testEnv
       .authenticatedContext('admin-1', { admin: true })
       .firestore();
-    await assertSucceeds(
-      getDoc(doc(adminDb, 'moderation_queue/report-1')),
+    await assertSucceeds(getDoc(doc(adminDb, `reports/${listingId}_reporter-1`)));
+    const adminReports = await assertSucceeds(
+      getDocs(collection(adminDb, 'reports')),
     );
+    assert.equal(adminReports.size, 1);
     await assertFails(getDoc(report));
+    await assertFails(getDocs(collection(reporterDb, 'reports')));
     await assertFails(updateDoc(report, { reason: 'other' }));
     await assertFails(
-      setDoc(doc(reporterDb, 'reports/forged'), {
+      setDoc(doc(reporterDb, `reports/${listingId}_forged`), {
         listingId,
         reporterId: 'someone-else',
         reason: 'spam',
@@ -477,12 +487,18 @@ describe('Firestore listing rules', () => {
       }),
     );
     await assertFails(
-      setDoc(doc(testEnv.unauthenticatedContext().firestore(), 'reports/guest'), {
-        listingId,
-        reporterId: 'guest',
-        reason: 'spam',
-        createdAt: serverTimestamp(),
-      }),
+      setDoc(
+        doc(
+          testEnv.unauthenticatedContext().firestore(),
+          `reports/${listingId}_guest`,
+        ),
+        {
+          listingId,
+          reporterId: 'guest',
+          reason: 'spam',
+          createdAt: serverTimestamp(),
+        },
+      ),
     );
   });
 
@@ -563,21 +579,13 @@ describe('Firestore listing rules', () => {
 
     const nonAdminDb = testEnv.authenticatedContext('user-1').firestore();
     await assertFails(getDoc(doc(nonAdminDb, 'users/student-1')));
-    await assertFails(
-      getDoc(doc(nonAdminDb, 'moderation_queue/report-1')),
-    );
-    await assertFails(
-      setDoc(doc(nonAdminDb, 'moderation_queue/report-1'), {
-        status: 'open',
-      }),
-    );
+    await assertFails(getDoc(doc(nonAdminDb, 'reports/listing-1_reporter-1')));
+    await assertFails(getDocs(collection(nonAdminDb, 'reports')));
 
     const adminDb = testEnv
       .authenticatedContext('admin-1', { admin: true })
       .firestore();
-    await assertSucceeds(
-      getDoc(doc(adminDb, 'moderation_queue/report-1')),
-    );
+    await assertSucceeds(getDocs(collection(adminDb, 'reports')));
   });
 
   it('rejects extra fields, client timestamps, and invalid enum values', async () => {

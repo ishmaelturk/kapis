@@ -6,6 +6,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:kapis/data/firebase/firebase_auth_repository.dart';
 import 'package:kapis/application/listing_providers.dart';
 import 'package:kapis/data/firebase/firebase_listing_repository.dart';
+import 'package:kapis/data/firebase/firebase_listing_report_repository.dart';
 import 'package:kapis/domain/models/handover_qr_payload.dart';
 import 'package:kapis/domain/models/listing.dart';
 import 'package:kapis/domain/models/pickup_coordinates.dart';
@@ -66,6 +67,39 @@ void main() {
       );
 
       expect(account?.verifiedStudent, isTrue);
+    },
+  );
+
+  testWidgets(
+    'FirebaseListingReportRepository writes one deterministic report document',
+    (tester) async {
+      final firebase = await EmulatorFirebaseClient.create();
+      addTearDown(firebase.dispose);
+      await firebase.auth.signInWithEmailAndPassword(
+        email: 'receiver@kapis.test',
+        password: 'kapis-emulator-only-password',
+      );
+      final repository = FirebaseListingReportRepository(
+        firebase.firestore,
+        firebase.auth,
+      );
+
+      await repository.reportListing(
+        listingId: 'integration-public-listing',
+        reason: ListingReportReason.spam,
+      );
+      await firebase.auth.signOut();
+      await firebase.auth.signInWithEmailAndPassword(
+        email: 'admin@kapis.test',
+        password: 'kapis-emulator-only-password',
+      );
+      final report = await firebase.firestore
+          .collection('reports')
+          .doc('integration-public-listing_integration-receiver')
+          .get();
+
+      expect(report.exists, isTrue);
+      expect(report.data()?['reason'], 'spam');
     },
   );
 
@@ -174,7 +208,7 @@ void main() {
     expect(find.text('Masa'), findsOneWidget);
   });
 
-  testWidgets('reported listing creates a moderation queue entry', (
+  testWidgets('reported listing passes its reason to the repository', (
     tester,
   ) async {
     final reports = _FakeListingReportRepository();
@@ -198,8 +232,9 @@ void main() {
     await tester.tap(find.text('Spam veya yanıltıcı ilan'));
     await tester.pumpAndSettle();
 
-    expect(reports.queueEntry, isNotNull);
-    expect(reports.queueEntry!['listingId'], 'listing-1');
+    expect(reports.reportEntry, isNotNull);
+    expect(reports.reportEntry!['listingId'], 'listing-1');
+    expect(reports.reportEntry!['reason'], 'spam');
   });
 }
 
@@ -222,18 +257,17 @@ Listing _listing() {
 }
 
 final class _FakeListingReportRepository implements ListingReportRepository {
-  Map<String, dynamic>? queueEntry;
+  Map<String, dynamic>? reportEntry;
 
   @override
   Future<void> reportListing({
     required String listingId,
     required ListingReportReason reason,
   }) async {
-    queueEntry = {
+    reportEntry = {
       'listingId': listingId,
       'reporterId': 'reporter-1',
       'reason': reason.name,
-      'status': 'open',
     };
   }
 }
