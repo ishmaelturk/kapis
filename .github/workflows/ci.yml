@@ -91,7 +91,7 @@ jobs:
 
   rules-and-integration:
     name: ci / rules-and-integration
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
       - uses: ./.github/actions/setup-flutter
@@ -109,6 +109,8 @@ jobs:
       - run: npm ci
         working-directory: functions
       - run: bash scripts/test_emulator.sh
+        env:
+          FLUTTER_TEST_DEVICE_ID: macos
 
   build-android:
     name: ci / build-android
