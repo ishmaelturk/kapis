@@ -1,9 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../application/user_error_message.dart';
 import '../../../firebase/firebase_providers.dart';
 
 class AdminScreen extends ConsumerWidget {
@@ -13,7 +13,6 @@ class AdminScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(firebaseAuthProvider);
     final firestore = ref.watch(firestoreProvider);
-    final functions = ref.watch(firebaseFunctionsProvider);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Moderasyon')),
@@ -32,14 +31,7 @@ class AdminScreen extends ConsumerWidget {
             return firestore.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (error, _) => Center(child: Text('$error')),
-              data: (database) => functions.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (error, _) => Center(child: Text('$error')),
-                data: (firebaseFunctions) => _ReportsView(
-                  database: database,
-                  functions: firebaseFunctions,
-                ),
-              ),
+              data: (database) => _ReportsView(database: database),
             );
           },
         ),
@@ -58,10 +50,9 @@ class AdminScreen extends ConsumerWidget {
 }
 
 class _ReportsView extends StatelessWidget {
-  const _ReportsView({required this.database, required this.functions});
+  const _ReportsView({required this.database});
 
   final FirebaseFirestore database;
-  final FirebaseFunctions functions;
 
   @override
   Widget build(BuildContext context) {
@@ -87,12 +78,21 @@ class _ReportsView extends StatelessWidget {
               title: Text('İlan: ${data['listingId'] ?? ''}'),
               subtitle: Text('Sebep: ${data['reason'] ?? 'belirtilmemiş'}'),
               trailing: TextButton(
-                onPressed: () => functions
-                    .httpsCallable('moderateListing')
-                    .call<Map<String, dynamic>>({
-                      'listingId': data['listingId'],
-                      'action': 'withdraw',
-                    }),
+                onPressed: () async {
+                  final listingId = data['listingId'];
+                  if (listingId is! String || listingId.isEmpty) {
+                    return;
+                  }
+                  try {
+                    await _withdrawListing(database, listingId);
+                  } on FirebaseException catch (error) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(userMessageFor(error))),
+                      );
+                    }
+                  }
+                },
                 child: const Text('İlanı kaldır'),
               ),
             );
@@ -101,4 +101,34 @@ class _ReportsView extends StatelessWidget {
       },
     );
   }
+}
+
+Future<void> _withdrawListing(
+  FirebaseFirestore database,
+  String listingId,
+) async {
+  final listingRef = database.collection('listings').doc(listingId);
+  final reservationRef = listingRef.collection('private').doc('reservation');
+  final reservationSnapshot = await reservationRef.get();
+  final batch = database.batch()..update(listingRef, {'status': 'withdrawn'});
+
+  if (reservationSnapshot.exists) {
+    final reservation = reservationSnapshot.data()!;
+    batch.delete(reservationRef);
+    final receiverId = reservation['receiverId'];
+    final slotId = reservation['slotId'];
+    if (receiverId is String && slotId is String) {
+      final slotRef = database.doc(
+        'users/$receiverId/private/reservationSlots/slots/$slotId',
+      );
+      final slotSnapshot = await slotRef.get();
+      if (slotSnapshot.exists &&
+          slotSnapshot.data()?['listingId'] == listingId) {
+        batch.delete(slotRef);
+      }
+    }
+  }
+
+  batch.delete(listingRef.collection('private').doc('handover'));
+  await batch.commit();
 }

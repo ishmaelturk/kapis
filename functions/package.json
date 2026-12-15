@@ -8,6 +8,7 @@
   "scripts": {
     "build": "node --check lib/index.js",
     "test": "node --test test/*.test.js",
+    "set-admin": "node ../scripts/set-admin.js",
     "migrate:listing-owners": "node scripts/migrate-listing-owners.js",
     "deploy": "firebase deploy --only functions"
   },

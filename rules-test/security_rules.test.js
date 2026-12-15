@@ -502,6 +502,76 @@ describe('Firestore listing rules', () => {
     );
   });
 
+  it('lets admins atomically withdraw listings and clear reservation data', async () => {
+    await seedListing();
+    await seedPickupAndReservation(listingId, 'donor-1', 'receiver-1');
+    await seedHandover(listingId);
+
+    const adminDb = testEnv
+      .authenticatedContext('admin-1', { admin: true })
+      .firestore();
+    await assertSucceeds(getDoc(privateRef(adminDb, listingId, 'reservation')));
+    await assertSucceeds(
+      getDoc(reservationSlotRef(adminDb, 'receiver-1', 'slot-1')),
+    );
+
+    const batch = writeBatch(adminDb);
+    batch.update(listingRef(adminDb), { status: 'withdrawn' });
+    batch.delete(privateRef(adminDb, listingId, 'reservation'));
+    batch.delete(privateRef(adminDb, listingId, 'handover'));
+    batch.delete(reservationSlotRef(adminDb, 'receiver-1', 'slot-1'));
+    await assertSucceeds(batch.commit());
+
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const firestore = context.firestore();
+      assert.equal((await getDoc(listingRef(firestore))).data()?.status, 'withdrawn');
+      assert.equal(
+        (await getDoc(privateRef(firestore, listingId, 'reservation'))).exists(),
+        false,
+      );
+      assert.equal(
+        (await getDoc(privateRef(firestore, listingId, 'handover'))).exists(),
+        false,
+      );
+      assert.equal(
+        (
+          await getDoc(
+            reservationSlotRef(firestore, 'receiver-1', 'slot-1'),
+          )
+        ).exists(),
+        false,
+      );
+    });
+  });
+
+  it('lets admins withdraw an available listing without reservation documents', async () => {
+    await seedListing();
+    const adminDb = testEnv
+      .authenticatedContext('admin-1', { admin: true })
+      .firestore();
+    const batch = writeBatch(adminDb);
+    batch.update(listingRef(adminDb), { status: 'withdrawn' });
+    batch.delete(privateRef(adminDb, listingId, 'handover'));
+
+    await assertSucceeds(batch.commit());
+  });
+
+  it('rejects admin withdrawal when an existing reservation is left behind', async () => {
+    await seedListing();
+    await seedPickupAndReservation(listingId, 'donor-1', 'receiver-1');
+
+    const adminDb = testEnv
+      .authenticatedContext('admin-1', { admin: true })
+      .firestore();
+    const batch = writeBatch(adminDb);
+    batch.update(listingRef(adminDb), { status: 'withdrawn' });
+    await assertFails(batch.commit());
+
+    const reservationDelete = writeBatch(adminDb);
+    reservationDelete.delete(privateRef(adminDb, listingId, 'reservation'));
+    await assertFails(reservationDelete.commit());
+  });
+
   it('allows only verified students at approved domains to write their badge', async () => {
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await setDoc(doc(context.firestore(), 'config/universities'), {

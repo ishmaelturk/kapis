@@ -14,6 +14,7 @@ import 'package:kapis/domain/models/user_account.dart';
 import 'package:kapis/domain/repositories/handover_repository.dart';
 import 'package:kapis/domain/repositories/listing_report_repository.dart';
 import 'package:kapis/domain/services/student_email_domain_validator.dart';
+import 'package:kapis/features/admin/presentation/admin_screen.dart';
 import 'package:kapis/features/auth/presentation/auth_screen.dart';
 import 'package:kapis/features/listings/presentation/listing_discovery_screen.dart';
 import 'package:kapis/firebase/firebase_providers.dart';
@@ -235,6 +236,52 @@ void main() {
     expect(reports.reportEntry, isNotNull);
     expect(reports.reportEntry!['listingId'], 'listing-1');
     expect(reports.reportEntry!['reason'], 'spam');
+  });
+
+  testWidgets('admin screen withdraws a reported listing directly', (
+    tester,
+  ) async {
+    final firebase = await EmulatorFirebaseClient.create();
+    addTearDown(firebase.dispose);
+    await firebase.auth.signInWithEmailAndPassword(
+      email: 'student@kapis.test',
+      password: 'kapis-emulator-only-password',
+    );
+    await FirebaseListingReportRepository(
+      firebase.firestore,
+      firebase.auth,
+    ).reportListing(
+      listingId: 'integration-public-listing',
+      reason: ListingReportReason.unsafe,
+    );
+    await firebase.auth.signOut();
+    await firebase.auth.signInWithEmailAndPassword(
+      email: 'admin@kapis.test',
+      password: 'kapis-emulator-only-password',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          firebaseAuthProvider.overrideWith((ref) async => firebase.auth),
+          firestoreProvider.overrideWith((ref) async => firebase.firestore),
+        ],
+        child: const MaterialApp(home: AdminScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('İlan: integration-public-listing'),
+      findsAtLeastNWidgets(1),
+    );
+
+    await tester.tap(find.text('İlanı kaldır').first);
+    await tester.pumpAndSettle();
+    final listing = await firebase.firestore
+        .collection('listings')
+        .doc('integration-public-listing')
+        .get();
+    expect(listing.data()?['status'], 'withdrawn');
   });
 }
 

@@ -6,12 +6,12 @@
 - `listings/{listingId}/private/owner`: donor UID, readable only by that donor.
 - `listings/{listingId}/private/reservation`: active/reservation handover metadata restricted to the donor and reserving receiver.
 - `users/{userId}/private/listings/items/{listingId}`: donor-only index of the user's listings.
-- `users/{userId}`: server-written account verification and report aggregate fields. Clients cannot create or update this document.
-- `reports/{reportId}`: signed-in create-only report documents. Clients cannot read or modify reports.
-- `moderation_queue/{reportId}`: server-created moderation entries readable only by admins.
-- `config/universities`: allowlist configuration readable only by backend services; client access is denied.
+- `users/{userId}`: owner-readable student-verification data. A verified account can write its own badge only when its exact email domain is in the approved-domain config.
+- `reports/{listingId}_{userId}`: one signed-in report per user/listing pair. Only admins can read the report collection.
+- `config/universities`: allowlist configuration used by Firestore rules; client reads and writes are denied.
 
-The allowlist uses an `approvedDomains` string array. It starts empty and denies every domain until exact institution domains are configured.
+The allowlist uses an `approvedDomains` string array of exact domains. It starts
+empty and denies every domain until institution domains are configured.
 
 Existing listing documents must be migrated before deploying public listing
 read rules. From `functions/`, first review the dry-run count:
@@ -24,26 +24,9 @@ Then add `--apply` to move donor UIDs to private owner documents and remove
 them from public listing documents. Use Firebase Admin Application Default
 Credentials; never commit service-account keys.
 
-## Callable functions
+## Admin moderation
 
-### `verifyStudent`
-
-- Requires an authenticated Firebase user.
-- Requires Firebase email verification and an exact/subdomain match against `config/universities.approvedDomains`.
-- Sets `verifiedStudent: true` as a custom claim and writes the verification state to `users/{uid}`.
-- Empty or missing allowlists deny verification.
-
-### `moderateListing`
-
-- Requires `admin: true` in the caller's custom claims.
-- Input:
-
-  ```json
-  { "listingId": "listing-id", "reportId": "optional-report-id", "action": "withdraw" }
-  ```
-
-- Withdraws the listing and resolves the queue entry when `reportId` is supplied.
-
-## Firestore trigger
-
-`onReportCreate` runs on `reports/{reportId}` and creates `moderation_queue/{reportId}` while incrementing the reporter's `reportCount` transactionally.
+The admin screen reads reports directly from Firestore. An admin can withdraw a
+listing with a single authorized batch that also removes its reservation,
+handover document, and receiver slot when present. Grant admin access locally
+with `scripts/set-admin.js` as described in `DEVELOPMENT.md`.

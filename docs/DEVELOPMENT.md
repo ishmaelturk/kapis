@@ -31,6 +31,19 @@ work, but listing image upload and display are unavailable.
 Enable Email/Password sign-in and deploy the Firestore/Storage rules and indexes
 for the target Firebase project before live validation.
 
+### Local admin claim
+
+Use the local Admin SDK utility to grant the admin custom claim to an existing
+user. Provide credentials through Application Default Credentials or
+`GOOGLE_APPLICATION_CREDENTIALS`; keep service-account files outside the
+repository.
+
+```sh
+node scripts/set-admin.js --project <firebase-project-id> --uid <user-id>
+```
+
+The user must sign out and back in to receive the updated ID token.
+
 ## Emulator tests
 
 Use Java 21 explicitly:

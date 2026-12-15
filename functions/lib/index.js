@@ -71,39 +71,6 @@ exports.verifyStudent = onCall(async (request) => {
   return { verifiedStudent: true };
 });
 
-exports.moderateListing = onCall(async (request) => {
-  if (request.auth?.token?.admin !== true) {
-    throw new HttpsError("permission-denied", "Admin access is required.");
-  }
-
-  const listingId =
-    typeof request.data?.listingId === "string"
-      ? request.data.listingId
-      : "";
-  const action = request.data?.action;
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(listingId)) {
-    throw new HttpsError("invalid-argument", "A valid listing ID is required.");
-  }
-  if (action !== "withdraw") {
-    throw new HttpsError("invalid-argument", "Unsupported moderation action.");
-  }
-
-  await firestore.runTransaction(async (transaction) => {
-    const listingRef = firestore.doc(`listings/${listingId}`);
-    const listingSnap = await transaction.get(listingRef);
-    if (!listingSnap.exists) {
-      throw new HttpsError("not-found", "Listing was not found.");
-    }
-    transaction.update(listingRef, {
-      status: "withdrawn",
-      moderatedAt: FieldValue.serverTimestamp(),
-      moderatedBy: request.auth.uid,
-    });
-  });
-
-  return { listingId, status: "withdrawn" };
-});
-
 exports.cleanupExpiredReservations = onSchedule(
   { schedule: "every 10 minutes", timeZone: "Europe/Istanbul" },
   async () => {

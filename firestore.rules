@@ -142,6 +142,21 @@ service cloud.firestore {
         );
     }
 
+    function validAdminWithdrawal(listingId) {
+      return isAdmin() &&
+        request.resource.data.status == 'withdrawn' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status'
+        ]) &&
+        !existsAfter(handoverCodePath(listingId)) &&
+        (!exists(reservationPath(listingId)) ||
+          (!existsAfter(reservationPath(listingId)) &&
+            reservationSlotRemovedAfter(
+              listingId,
+              get(reservationPath(listingId)).data
+            )));
+    }
+
     function validReservationSlotAfter(listingId, reservation) {
       return reservation.slotId in ['slot-1', 'slot-2', 'slot-3'] &&
         existsAfter(
@@ -341,6 +356,7 @@ service cloud.firestore {
         validHandover(listingId) ||
         validReservationCancel(listingId) ||
         validExpiredReservationRelease(listingId) ||
+        validAdminWithdrawal(listingId) ||
         (isOwner(listingId) &&
           validListing(request.resource.data) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -393,7 +409,7 @@ service cloud.firestore {
       }
 
       match /private/reservation {
-        allow read: if canReadReservation(listingId);
+        allow read: if canReadReservation(listingId) || isAdmin();
 
         allow create: if signedIn() &&
           request.resource.data.keys().hasAll([
@@ -433,7 +449,12 @@ service cloud.firestore {
             get(handoverCodePath(listingId)).data.token &&
           request.resource.data.confirmedAt == request.time;
 
-        allow delete: if validReservationDelete(listingId);
+        allow delete: if validReservationDelete(listingId) ||
+          (isAdmin() &&
+            getAfter(listingPath(listingId)).data.status == 'withdrawn' &&
+            !existsAfter(reservationPath(listingId)) &&
+            !existsAfter(handoverCodePath(listingId)) &&
+            reservationSlotRemovedAfter(listingId, resource.data));
       }
 
       match /private/handover {
@@ -447,12 +468,16 @@ service cloud.firestore {
           request.resource.data.token.size() == 43 &&
           request.resource.data.createdAt == request.time;
 
-        allow delete: if false;
+        allow delete: if isAdmin() &&
+          getAfter(listingPath(listingId)).data.status == 'withdrawn' &&
+          !existsAfter(reservationPath(listingId));
       }
     }
 
     match /users/{userId}/private/reservationSlots/slots/{slotId} {
-      allow get, list: if signedIn() && request.auth.uid == userId;
+      allow get: if signedIn() &&
+        (request.auth.uid == userId || isAdmin());
+      allow list: if signedIn() && request.auth.uid == userId;
 
       allow create: if signedIn() &&
         request.auth.uid == userId &&
@@ -483,6 +508,7 @@ service cloud.firestore {
             !existsAfter(reservationPath(resource.data.listingId)) &&
             (request.auth.uid == userId ||
               isOwner(resource.data.listingId) ||
+              isAdmin() ||
               reservationIsExpired(resource.data.listingId))) ||
           (getAfter(listingPath(resource.data.listingId)).data.status ==
               'handedOver' &&
