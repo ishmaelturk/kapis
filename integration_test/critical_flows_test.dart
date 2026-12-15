@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:kapis/application/listing_providers.dart';
+import 'package:kapis/data/firebase/firebase_listing_repository.dart';
 import 'package:kapis/domain/models/handover_qr_payload.dart';
 import 'package:kapis/domain/models/listing.dart';
 import 'package:kapis/domain/models/pickup_coordinates.dart';
@@ -14,8 +15,32 @@ import 'package:kapis/features/listings/presentation/listing_discovery_screen.da
 import 'package:kapis/firebase/firebase_providers.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'emulator_firebase_client.dart';
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('FirebaseListingRepository reads from the Firestore emulator', (
+    tester,
+  ) async {
+    late EmulatorFirebaseClient firebase;
+    addTearDown(() => firebase.dispose());
+
+    firebase = await EmulatorFirebaseClient.create();
+    final repository = FirebaseListingRepository(
+      firebase.firestore,
+      firebase.auth,
+    );
+    final availableListings = await repository.watchAvailable().first.timeout(
+      const Duration(seconds: 15),
+    );
+
+    expect(
+      availableListings.map((listing) => listing.id),
+      contains('integration-public-listing'),
+    );
+    expect(availableListings.single.title, 'Emulator fixture table');
+  });
 
   testWidgets(
     'verified student account can receive and see an available listing',

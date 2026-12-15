@@ -15,7 +15,28 @@ FLUTTER_TEST_ARGS=(test integration_test)
 if [[ -n "${FLUTTER_TEST_DEVICE_ID:-}" ]]; then
   FLUTTER_TEST_ARGS+=(-d "$FLUTTER_TEST_DEVICE_ID")
 fi
-printf -v FLUTTER_TEST_COMMAND '%q ' flutter "${FLUTTER_TEST_ARGS[@]}"
+
+if [[ -n "${FLUTTER_TEST_DEVICE_ID:-}" &&
+  "$FLUTTER_TEST_DEVICE_ID" != "macos" ]]; then
+  ANDROID_EMULATOR_PORTS=(5001 8080 9099 9199)
+  ANDROID_REVERSED_PORTS=()
+  cleanup_android_reverse() {
+    for port in "${ANDROID_REVERSED_PORTS[@]}"; do
+      adb -s "$FLUTTER_TEST_DEVICE_ID" reverse --remove "tcp:$port"
+    done
+  }
+  trap cleanup_android_reverse EXIT
+
+  adb -s "$FLUTTER_TEST_DEVICE_ID" get-state >/dev/null
+  for port in "${ANDROID_EMULATOR_PORTS[@]}"; do
+    adb -s "$FLUTTER_TEST_DEVICE_ID" reverse "tcp:$port" "tcp:$port"
+    ANDROID_REVERSED_PORTS+=("$port")
+  done
+fi
+
+printf -v FLUTTER_TEST_ARGUMENTS '%q ' flutter "${FLUTTER_TEST_ARGS[@]}"
+FLUTTER_TEST_COMMAND="cd functions && node scripts/seed-emulator-integration.js && cd .. && "
+FLUTTER_TEST_COMMAND+="$FLUTTER_TEST_ARGUMENTS"
 FLUTTER_TEST_COMMAND+="&& cd rules-test && npm test && cd ../functions && npm test"
 
 "$FIREBASE_CLI" emulators:exec \
