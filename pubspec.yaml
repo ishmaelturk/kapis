@@ -37,7 +37,7 @@ dependencies:
   path: ^1.9.1
   path_provider: ^2.1.6
   sqflite_common: ^2.5.17
-  sqflite_common_ffi: ^2.4.7
+  sqflite_common_ffi: ^2.4.8
   sqflite_common_ffi_web: ^1.2.2
   image: ^4.13.1
   flutter_localizations:
