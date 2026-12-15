@@ -20,7 +20,7 @@ jobs:
     name: ci / format
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
       - uses: ./.github/actions/setup-flutter
       - run: dart format --set-exit-if-changed .
 
@@ -28,7 +28,7 @@ jobs:
     name: ci / analyze
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
       - uses: ./.github/actions/setup-flutter
       - run: flutter analyze
 
@@ -36,7 +36,7 @@ jobs:
     name: ci / test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
       - uses: ./.github/actions/setup-flutter
       - run: flutter test
 
@@ -44,7 +44,7 @@ jobs:
     name: ci / coverage-gate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
       - uses: ./.github/actions/setup-flutter
       - run: flutter test --coverage
       - name: Enforce coverage
@@ -71,7 +71,7 @@ jobs:
     name: ci / secret-scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
       - name: Scan source for common credential formats
         run: |
           if grep -RInE \
@@ -85,7 +85,7 @@ jobs:
     name: ci / dependency-audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
       - uses: ./.github/actions/setup-flutter
       - run: flutter pub outdated
 
@@ -93,7 +93,7 @@ jobs:
     name: ci / rules-and-integration
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
       - uses: ./.github/actions/setup-flutter
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.2.1
         with:
@@ -117,7 +117,7 @@ jobs:
     name: ci / build-android
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
       - uses: ./.github/actions/setup-flutter
       - run: flutter build apk --debug
 
@@ -125,6 +125,6 @@ jobs:
     name: ci / build-macos
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
       - uses: ./.github/actions/setup-flutter
       - run: flutter build macos --debug
